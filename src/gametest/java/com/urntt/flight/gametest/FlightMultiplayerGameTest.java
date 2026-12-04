@@ -7,15 +7,20 @@ import static com.urntt.flight.gametest.GameTestSupport.check;
 import static com.urntt.flight.gametest.GameTestSupport.checkCannotFly;
 import static com.urntt.flight.gametest.GameTestSupport.checkTakesOff;
 import static com.urntt.flight.gametest.GameTestSupport.configure;
+import static com.urntt.flight.gametest.GameTestSupport.descendToGround;
 import static com.urntt.flight.gametest.GameTestSupport.doubleTapJump;
 import static com.urntt.flight.gametest.GameTestSupport.isEnabled;
 import static com.urntt.flight.gametest.GameTestSupport.isFlying;
+import static com.urntt.flight.gametest.GameTestSupport.isOneConfigEnabled;
+import static com.urntt.flight.gametest.GameTestSupport.screenshotActionBar;
 import static com.urntt.flight.gametest.GameTestSupport.setGameMode;
 import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
 import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
 
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.Scene;
+import com.urntt.flight.compat.OneConfigBridge;
+import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.MultiplayerMode;
 import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -28,8 +33,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.GameType;
 
 /**
- * Checks the multiplayer modes on a local dedicated server, which the client reaches as {@code localhost}, and that
- * the server's own flight check still applies: the mod does not try to get around it.
+ * Checks the multiplayer modes on a local dedicated server, which the client reaches as {@code localhost}, that, when
+ * OneConfig is installed, OneConfig mode has no multiplayer rules, and that the server's own flight check still
+ * applies: the mod does not try to get around it.
  */
 @SuppressWarnings("UnstableApiUsage")
 public final class FlightMultiplayerGameTest implements FabricClientGameTest {
@@ -39,6 +45,8 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 	@Override
 	public void runTest(final ClientGameTestContext context) {
 		configure(context, config -> {
+			// The multiplayer rules only exist in custom mode.
+			config.setMode(ConfigMode.CUSTOM);
 			config.setEnabled(true);
 			config.setMultiplayerDefault(true);
 			config.setResetOnWorldExit(false);
@@ -62,7 +70,7 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
 			check(isEnabled(context), "a blocked toggle should leave the state unchanged");
-			context.takeScreenshot("flight-blocked-on-server");
+			screenshotActionBar(context, "flight-blocked-on-server");
 
 			configure(context, config -> {
 				config.setServers(List.of("localhost"));
@@ -75,6 +83,7 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 			check(!isFlying(context), "the flight should end once the multiplayer mode rules out the server");
 			waitForGround(context);
 			checkCannotFly(context, "on a blacklisted server");
+			checkOneConfigMode(context, toggleKey);
 
 			configure(context, config -> config.setMultiplayerMode(MultiplayerMode.WHITELIST));
 			checkKickedForFloating(context);
@@ -85,6 +94,29 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 			config.setServers(List.of());
 		});
 		unbindKey(context, toggleKey);
+	}
+
+	/**
+	 * OneConfig mode has no multiplayer rules, so once its toggle is on, the player can take off even on a server the
+	 * custom rules rule out. Expects to run on such a server, with the player on the ground. The flight is short and
+	 * ends on the ground, well before the server's floating limit.
+	 */
+	private static void checkOneConfigMode(final ClientGameTestContext context, final KeyMapping toggleKey) {
+		if (!OneConfigBridge.isAvailable()) {
+			LOGGER.info("OneConfig is not installed, so OneConfig mode is not checked on a server");
+			return;
+		}
+		configure(context, config -> config.setMode(ConfigMode.ONECONFIG));
+		check(!isOneConfigEnabled(context), "OneConfig's toggle should be off before the server check");
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(isOneConfigEnabled(context), "in OneConfig mode the toggle key should work on any server");
+		checkTakesOff(context, "on a server in OneConfig mode");
+		descendToGround(context);
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(!isOneConfigEnabled(context), "in OneConfig mode the toggle key should turn OneConfig's setting off again");
+		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
 	}
 
 	/**

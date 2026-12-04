@@ -1,15 +1,13 @@
 package com.urntt.flight.config;
 
 import com.google.gson.annotations.SerializedName;
-import com.mojang.serialization.Codec;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.StringRepresentable;
 
 /**
  * Decides on which multiplayer servers the feature may be active. Servers it rules out keep vanilla flight rules
  * regardless of the toggle state.
  */
-public enum MultiplayerMode implements StringRepresentable {
+public enum MultiplayerMode {
 	/** The feature is never active in multiplayer. */
 	@SerializedName("disabled")
 	DISABLED("disabled"),
@@ -20,24 +18,17 @@ public enum MultiplayerMode implements StringRepresentable {
 	@SerializedName("blacklist")
 	BLACKLIST("blacklist");
 
-	public static final Codec<MultiplayerMode> CODEC = StringRepresentable.fromEnum(MultiplayerMode::values);
+	private final String id;
 
-	private final String name;
-
-	MultiplayerMode(final String name) {
-		this.name = name;
-	}
-
-	@Override
-	public String getSerializedName() {
-		return this.name;
+	MultiplayerMode(final String id) {
+		this.id = id;
 	}
 
 	public Component label() {
-		return Component.translatable("options.flight.multiplayer_mode." + this.name);
+		return Component.translatable(SettingKeys.MULTIPLAYER_MODE + "." + this.id);
 	}
 
 	public Component description() {
-		return Component.translatable("options.flight.multiplayer_mode." + this.name + ".description");
+		return Component.translatable(SettingKeys.MULTIPLAYER_MODE + "." + this.id + SettingKeys.DESCRIPTION);
 	}
 }

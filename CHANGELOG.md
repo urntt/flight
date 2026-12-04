@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Add a configuration mode as the first button of the configuration screen. **Disabled** turns the flight ability off and makes the toggle key change nothing, **Custom** uses the mod's own settings, and **OneConfig** uses the setting in OneConfig.
+- Add optional [OneConfig](https://modrinth.com/mod/oneconfig) support. OneConfig manages the mod's toggle on its card, which is off by default. It has no defaults, reset rules, or multiplayer settings: once the mod is turned on there, it applies in singleplayer and on every server, and OneConfig profiles take the place of server lists. In OneConfig mode, the toggle key changes OneConfig's setting.
+
+### Changed
+
+- The mod is now off by default, and so are the singleplayer and server defaults. Settings from earlier versions are kept.
+- Until a configuration mode is chosen, OneConfig mode applies when OneConfig is installed, and custom mode otherwise.
+- The configuration screen shows the defaults, reset, and multiplayer settings two per row and only lets you change the settings in custom mode. In the other modes it shows the values that apply.
+- The multiplayer mode is now labeled "Multiplayer Mode", and its tooltip warns that servers with anti-cheat may set you back, kick you, or ban you, and that servers that do not allow flight kick you after a few seconds in the air.
+
 ## [1.0.0+26.3] - 2026-10-02
 
 ### Added

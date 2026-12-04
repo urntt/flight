@@ -2,6 +2,7 @@ package com.urntt.flight.gametest;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.urntt.flight.FlightClient;
+import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.FlightConfig;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -114,6 +115,15 @@ final class GameTestSupport {
 		context.waitTick();
 	}
 
+	/**
+	 * Clears the chat, which the test's commands fill, so that it does not cover the action bar, then takes a
+	 * screenshot.
+	 */
+	static void screenshotActionBar(final ClientGameTestContext context, final String name) {
+		context.runOnClient(client -> client.gui.hud.getChat().clearMessages(false));
+		context.takeScreenshot(name);
+	}
+
 	static boolean isFlying(final ClientGameTestContext context) {
 		return context.computeOnClient(client -> client.player.getAbilities().flying);
 	}
@@ -149,7 +159,12 @@ final class GameTestSupport {
 	}
 
 	static boolean isEnabled(final ClientGameTestContext context) {
-		return context.computeOnClient(client -> FlightClient.config().isEnabled());
+		return context.computeOnClient(client -> FlightClient.config().enabled());
+	}
+
+	/** The main toggle OneConfig holds. Only call this while OneConfig is installed. */
+	static boolean isOneConfigEnabled(final ClientGameTestContext context) {
+		return context.computeOnClient(client -> OneConfigBridge.settings().orElseThrow().enabled());
 	}
 
 	static FlightConfig loadSavedConfig() {

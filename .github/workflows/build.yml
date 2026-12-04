@@ -22,6 +22,13 @@ jobs:
         with:
           java-version: ${{ steps.java.outputs.version }}
           distribution: 'microsoft'
+          # Cache Gradle's dependencies, shared by the build and release workflows: Maven Central
+          # rate-limits GitHub's runners, so a build that downloads everything again can fail.
+          cache: 'gradle'
+          cache-dependency-path: |
+            **/*.gradle*
+            gradle.properties
+            gradle/wrapper/gradle-wrapper.properties
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
       - name: build
@@ -36,10 +43,22 @@ jobs:
       - name: install headless rendering
         run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers
       - name: run client game tests
+        timeout-minutes: 15
         run: xvfb-run -a -s "-screen 0 1920x1080x24" ./gradlew runClientGameTest
       - name: capture client game test screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: Client game test screenshots
+          path: build/run/clientGameTest/screenshots/
+      # The same tests with the optional OneConfig installed, which offers the OneConfig mode.
+      - name: run client game tests with OneConfig
+        if: always()
+        timeout-minutes: 15
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" ./gradlew runClientGameTest -PoneConfigRuntime=true
+      - name: capture client game test screenshots with OneConfig
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: Client game test screenshots with OneConfig
           path: build/run/clientGameTest/screenshots/

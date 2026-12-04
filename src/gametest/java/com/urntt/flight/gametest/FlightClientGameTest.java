@@ -10,16 +10,18 @@ import static com.urntt.flight.gametest.GameTestSupport.configure;
 import static com.urntt.flight.gametest.GameTestSupport.descendToGround;
 import static com.urntt.flight.gametest.GameTestSupport.isEnabled;
 import static com.urntt.flight.gametest.GameTestSupport.isFlying;
+import static com.urntt.flight.gametest.GameTestSupport.isOneConfigEnabled;
 import static com.urntt.flight.gametest.GameTestSupport.loadSavedConfig;
+import static com.urntt.flight.gametest.GameTestSupport.screenshotActionBar;
 import static com.urntt.flight.gametest.GameTestSupport.setGameMode;
 import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
 import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
 import static com.urntt.flight.gametest.GameTestSupport.y;
 
 import com.urntt.flight.FlightClient;
+import com.urntt.flight.compat.OneConfigBridge;
+import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.FlightConfigScreen;
-import com.urntt.flight.config.MultiplayerMode;
-import com.urntt.flight.config.ServerListScreen;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -37,8 +39,9 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.gamerules.GameRules;
 
 /**
- * Checks flight, game mode changes, fall damage, the toggle key, the reset on world exit, and the settings key in
- * singleplayer worlds.
+ * Checks flight, game mode changes, fall damage, the toggle key in each configuration mode, the reset on world exit,
+ * the settings key, and the game rule screens in singleplayer worlds. {@code FlightConfigScreenGameTest} covers the
+ * settings screen itself.
  */
 @SuppressWarnings("UnstableApiUsage")
 public final class FlightClientGameTest implements FabricClientGameTest {
@@ -53,6 +56,8 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 	@Override
 	public void runTest(final ClientGameTestContext context) {
 		configure(context, config -> {
+			// The reset rules only exist in custom mode.
+			config.setMode(ConfigMode.CUSTOM);
 			config.setEnabled(true);
 			config.setSingleplayerDefault(true);
 			config.setResetOnWorldExit(false);
@@ -85,16 +90,16 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
 			check(!isEnabled(context), "toggle key should disable the feature");
-			check(!loadSavedConfig().isEnabled(), "disabled state should be saved to the config file");
-			context.takeScreenshot("flight-toggled-off");
+			check(!loadSavedConfig().enabled(), "disabled state should be saved to the config file");
+			screenshotActionBar(context, "flight-toggled-off");
 			checkCannotFly(context, "in Survival mode with the mod disabled");
 			checkVanillaCreativeFlight(context, server);
 
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
 			check(isEnabled(context), "toggle key should enable the feature again");
-			check(loadSavedConfig().isEnabled(), "enabled state should be saved to the config file");
-			context.takeScreenshot("flight-toggled-on");
+			check(loadSavedConfig().enabled(), "enabled state should be saved to the config file");
+			screenshotActionBar(context, "flight-toggled-on");
 
 			checkTakesOff(context, "in Survival mode before turning the mod off mid-air");
 			context.getInput().pressKey(toggleKey);
@@ -105,7 +110,8 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			context.waitTick();
 			check(isEnabled(context), "toggle key should enable the feature again");
 
-			checkSettingsScreens(context, openSettingsKey);
+			checkKeysInOtherModes(context, toggleKey);
+			checkSettingsKeyAndGameRules(context, openSettingsKey);
 
 			// Leave this world disabled to check the reset on world exit below.
 			configure(context, config -> config.setResetOnWorldExit(true));
@@ -226,44 +232,62 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * Opens the settings with the key binding, then takes screenshots of both settings screens in English and in
-	 * Simplified Chinese.
+	 * In disabled mode the toggle key changes nothing and says so, the player cannot take off, and a flight that only
+	 * the mod allowed ends. In OneConfig mode, when OneConfig is installed, the toggle key changes OneConfig's setting
+	 * and leaves the custom one alone, and OneConfig's setting decides whether the player can take off. Expects the
+	 * custom setting to be on and the player to be on the ground in Survival mode.
 	 */
-	private static void checkSettingsScreens(final ClientGameTestContext context, final KeyMapping openSettingsKey) {
+	private static void checkKeysInOtherModes(final ClientGameTestContext context, final KeyMapping toggleKey) {
+		checkTakesOff(context, "in Survival mode before switching to disabled mode");
+		configure(context, config -> config.setMode(ConfigMode.DISABLED));
+		context.waitTick();
+		check(!isFlying(context), "switching to disabled mode should end the flight the mod allowed");
+		waitForGround(context);
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(isEnabled(context), "the toggle key should change nothing in disabled mode");
+		screenshotActionBar(context, "flight-toggle-unavailable");
+		checkCannotFly(context, "in Survival mode in disabled mode");
+		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
+
+		if (!OneConfigBridge.isAvailable()) {
+			LOGGER.info("OneConfig is not installed, so the toggle key in OneConfig mode is not checked");
+			return;
+		}
+		configure(context, config -> config.setMode(ConfigMode.ONECONFIG));
+		check(!isOneConfigEnabled(context), "OneConfig's toggle should be off by default");
+		checkCannotFly(context, "in Survival mode in OneConfig mode with OneConfig's toggle off");
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(isOneConfigEnabled(context), "in OneConfig mode the toggle key should change OneConfig's setting");
+		check(isEnabled(context), "in OneConfig mode the toggle key should leave the custom setting alone");
+		screenshotActionBar(context, "flight-toggled-in-oneconfig");
+		checkTakesOff(context, "in Survival mode in OneConfig mode with OneConfig's toggle on");
+		descendToGround(context);
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(!isOneConfigEnabled(context), "in OneConfig mode the toggle key should turn OneConfig's setting off again");
+		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
+	}
+
+	/**
+	 * Opens the settings with the key binding, then takes screenshots of the game rules the README points to, in
+	 * English and in Simplified Chinese.
+	 */
+	private static void checkSettingsKeyAndGameRules(final ClientGameTestContext context,
+			final KeyMapping openSettingsKey) {
 		context.getInput().pressKey(openSettingsKey);
 		context.waitForScreen(FlightConfigScreen.class);
 		context.setScreen(() -> null);
 
-		configure(context, config -> {
-			config.setMultiplayerMode(MultiplayerMode.WHITELIST);
-			config.setServers(List.of("mc.example.com", "192.168.1.5"));
-		});
 		// Keep the cursor away from the widgets so no tooltip covers them.
 		context.getInput().setCursorPos(0, 0);
-		takeSettingsScreenshots(context, "en_us");
-		switchLanguage(context, "zh_cn");
-		takeSettingsScreenshots(context, "zh_cn");
+		for (String language : List.of("en_us", "zh_cn")) {
+			switchLanguage(context, language);
+			takeGameRuleScreenshot(context, "fall", "game-rules-fall-" + language);
+			takeGameRuleScreenshot(context, "movement", "game-rules-movement-" + language);
+		}
 		switchLanguage(context, "en_us");
-
-		configure(context, config -> {
-			config.setMultiplayerMode(MultiplayerMode.DISABLED);
-			config.setServers(List.of());
-		});
-	}
-
-	private static void takeSettingsScreenshots(final ClientGameTestContext context, final String language) {
-		context.setScreen(() -> new FlightConfigScreen(null));
-		context.takeScreenshot("flight-config-screen-" + language);
-		context.getInput().scroll(-20);
-		context.waitTick();
-		context.takeScreenshot("flight-config-screen-bottom-" + language);
-
-		context.setScreen(() -> new ServerListScreen(new FlightConfigScreen(null), FlightClient.config()));
-		context.takeScreenshot("flight-server-list-" + language);
-		context.setScreen(() -> null);
-
-		takeGameRuleScreenshot(context, "fall", "game-rules-fall-" + language);
-		takeGameRuleScreenshot(context, "movement", "game-rules-movement-" + language);
 	}
 
 	/**
