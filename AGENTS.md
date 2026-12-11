@@ -88,6 +88,7 @@ The mod version itself follows [Semantic Versioning](https://semver.org/); the `
 - Language: Java only.
 - Source sets: `src/main` holds only `fabric.mod.json` and the icon. All code and client resources live in `src/client`, and the client game tests live in `src/gametest`.
 - Mixins: prefer the MixinExtras injectors bundled with Fabric Loader (for example `@ModifyExpressionValue` and `@WrapOperation`) over `@Redirect` and `@Overwrite`, to stay compatible with other mods and keep porting work small.
+- The icon follows those of noclip and the user's other mods: the same hair clip, with a figure flying superman-style with a faint speed trail in place of their pictogram. Its source is `art/icon.svg`. `src/main/resources/assets/flight/icon.png` is rendered from it at 512 x 512 pixels with a transparent background; render it again whenever the SVG changes.
 
 ### Testing
 

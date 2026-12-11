@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Until a configuration mode is chosen, OneConfig mode applies when OneConfig is installed, and custom mode otherwise.
 - The configuration screen shows the defaults, reset, and multiplayer settings two per row and only lets you change the settings in custom mode. In the other modes it shows the values that apply.
 - The multiplayer mode is now labeled "Multiplayer Mode", and its tooltip warns that servers with anti-cheat may set you back, kick you, or ban you, and that servers that do not allow flight kick you after a few seconds in the air.
+- New mod icon: a figure flying with a speed trail.
 
 ## [1.0.0+26.3] - 2026-10-02
 
