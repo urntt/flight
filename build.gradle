@@ -50,6 +50,14 @@ fabricApi {
 	}
 }
 
+// On headless machines such as CI, the client game tests render with Mesa's lavapipe, a Vulkan driver that runs on
+// the CPU. Minecraft's Vulkan backend skips CPU devices unless this system property is set, and without a GPU it then
+// finds no graphics backend at all.
+// Set it only for the client game tests, so that a development client never ends up on a CPU device.
+loom.runs.matching { it.name == "clientGameTest" }.configureEach {
+	vmArg "-Drenderpearl.vulkan.allowcpudevice=true"
+}
+
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
@@ -70,9 +78,16 @@ dependencies {
 
 	// With -PoneConfigRuntime=true, the development client and the client game tests run with OneConfig installed.
 	if (providers.gradleProperty("oneConfigRuntime").map { it.toBoolean() }.getOrElse(false)) {
-		localRuntime "maven.modrinth:oneconfig:${project.oneconfig_modrinth_id}"
-		localRuntime "maven.modrinth:fabric-language-kotlin:${project.fabric_language_kotlin_modrinth_id}"
-		localRuntime "maven.modrinth:polycompose:${project.polycompose_modrinth_id}"
+		def oneConfigRuntime = [
+			"oneconfig": project.oneconfig_modrinth_id,
+			"fabric-language-kotlin": project.fabric_language_kotlin_modrinth_id,
+			"polycompose": project.polycompose_modrinth_id,
+		]
+		if (oneConfigRuntime.values().any { it.isBlank() }) {
+			throw new GradleException("OneConfig has no build for Minecraft ${project.minecraft_version} yet, so its " +
+					"Modrinth version ids in gradle.properties are empty. Set them once OneConfig publishes one.")
+		}
+		oneConfigRuntime.each { slug, id -> localRuntime "maven.modrinth:${slug}:${id}" }
 	}
 }
 

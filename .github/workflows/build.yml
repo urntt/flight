@@ -38,8 +38,9 @@ jobs:
         with:
           name: Artifacts
           path: build/libs/
-      # Xvfb offers no sRGB-capable OpenGL visuals, so the game falls back to
-      # its Vulkan backend, rendered in software by Mesa's lavapipe driver.
+      # Xvfb offers no sRGB-capable OpenGL visuals, so the game renders with its
+      # Vulkan backend on Mesa's lavapipe driver, a CPU device that build.gradle
+      # allows for the client game test run.
       - name: install headless rendering
         run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers
       - name: run client game tests
@@ -51,13 +52,21 @@ jobs:
         with:
           name: Client game test screenshots
           path: build/run/clientGameTest/screenshots/
-      # The same tests with the optional OneConfig installed, which offers the OneConfig mode.
-      - name: run client game tests with OneConfig
+      # The same tests with the optional OneConfig installed, which offers the OneConfig mode. OneConfig's
+      # Modrinth ids in gradle.properties stay empty while it has no build for the targeted Minecraft
+      # version, and this run is skipped until they are set.
+      - name: check for a OneConfig build
+        id: oneconfig
         if: always()
+        run: |
+          id=$(sed -n 's/^oneconfig_modrinth_id=//p' gradle.properties)
+          echo "available=$([ -n "$id" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: run client game tests with OneConfig
+        if: always() && steps.oneconfig.outputs.available == 'true'
         timeout-minutes: 15
         run: xvfb-run -a -s "-screen 0 1920x1080x24" ./gradlew runClientGameTest -PoneConfigRuntime=true
       - name: capture client game test screenshots with OneConfig
-        if: always()
+        if: always() && steps.oneconfig.outputs.available == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: Client game test screenshots with OneConfig
