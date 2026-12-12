@@ -12,6 +12,9 @@
 			"com.urntt.flight.gametest.FlightMultiplayerGameTest"
 		]
 	},
+	"mixins": [
+		"flight.gametest.mixins.json"
+	],
 	"depends": {
 		"flight": "*"
 	}

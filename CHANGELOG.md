@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - In OneConfig mode, the mod's card in OneConfig now follows changes made with the toggle key. It used to show the old state until the game restarted.
+- The tooltip of OneConfig mode on the configuration screen no longer runs off the top of the screen in small windows. Its description and the multiplayer warning it shares with the multiplayer mode are shorter.
 
 ## [1.1.0+26.3] - 2026-12-11
 
