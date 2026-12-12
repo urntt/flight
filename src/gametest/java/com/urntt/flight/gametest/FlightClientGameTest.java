@@ -18,25 +18,36 @@ import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
 import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
 import static com.urntt.flight.gametest.GameTestSupport.y;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.FlightConfigScreen;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.WorldOptionsScreen;
 import net.minecraft.client.gui.screens.options.InWorldGameRulesScreen;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.gamerules.GameRules;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Checks flight, game mode changes, fall damage, the toggle key in each configuration mode, the reset on world exit,
@@ -52,6 +63,15 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			List.of(GameType.CREATIVE, GameType.ADVENTURE, GameType.SPECTATOR, GameType.SURVIVAL);
 	/** Ticks to wait after a game mode change before checking that the player still hovers. */
 	private static final int HOVER_CHECK_TICKS = 10;
+	/** Ticks to wait for OneConfig to write its file. */
+	private static final int ONECONFIG_FILE_TIMEOUT_TICKS = 100;
+	/** Ticks for OneConfig's screen to fade in before a screenshot. */
+	private static final int ONECONFIG_SCREEN_TICKS = 20;
+	/**
+	 * The smallest share of the screenshot, in percent, that the name bar of the mod's card in OneConfig's mod list
+	 * must cover. It covers about 0.65% of the 854 x 480 window.
+	 */
+	private static final double MIN_NAME_BAR_PERCENT = 0.3;
 
 	@Override
 	public void runTest(final ClientGameTestContext context) {
@@ -234,8 +254,9 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 	/**
 	 * In disabled mode the toggle key changes nothing and says so, the player cannot take off, and a flight that only
 	 * the mod allowed ends. In OneConfig mode, when OneConfig is installed, the toggle key changes OneConfig's setting
-	 * and leaves the custom one alone, and OneConfig's setting decides whether the player can take off. Expects the
-	 * custom setting to be on and the player to be on the ground in Survival mode.
+	 * and leaves the custom one alone, OneConfig's setting decides whether the player can take off, and OneConfig's
+	 * file and the mod's card in its mod list follow the change. Expects the custom setting to be on and the player to
+	 * be on the ground in Survival mode.
 	 */
 	private static void checkKeysInOtherModes(final ClientGameTestContext context, final KeyMapping toggleKey) {
 		checkTakesOff(context, "in Survival mode before switching to disabled mode");
@@ -261,13 +282,129 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		context.waitTick();
 		check(isOneConfigEnabled(context), "in OneConfig mode the toggle key should change OneConfig's setting");
 		check(isEnabled(context), "in OneConfig mode the toggle key should leave the custom setting alone");
+		// Before anything opens OneConfig's screen: closing it saves, which would hide a change that was never saved.
+		checkOneConfigFile(context, true);
 		screenshotActionBar(context, "flight-toggled-in-oneconfig");
 		checkTakesOff(context, "in Survival mode in OneConfig mode with OneConfig's toggle on");
 		descendToGround(context);
+		Path cardOn = screenshotOneConfigModList(context, "flight-oneconfig-card-on");
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
 		check(!isOneConfigEnabled(context), "in OneConfig mode the toggle key should turn OneConfig's setting off again");
+		Path cardOff = screenshotOneConfigModList(context, "flight-oneconfig-card-off");
+		checkCardFollowsToggle(cardOn, cardOff);
 		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
+	}
+
+	/**
+	 * Waits until OneConfig's file for the mod holds {@code enabled} as the main toggle. OneConfig writes its file
+	 * only when it saves, so this fails if a change was never saved.
+	 */
+	private static void checkOneConfigFile(final ClientGameTestContext context, final boolean enabled) {
+		Path file = FabricLoader.getInstance().getConfigDir().resolve(OneConfigBridge.CONFIG_FILE_NAME);
+		for (int tick = 0; tick < ONECONFIG_FILE_TIMEOUT_TICKS; tick++) {
+			if (Boolean.valueOf(enabled).equals(readOneConfigToggle(file))) {
+				LOGGER.info("OneConfig's file holds {} = {}", OneConfigBridge.ENABLED_PROPERTY, enabled);
+				return;
+			}
+			context.waitTick();
+		}
+		throw new AssertionError("OneConfig's file " + file + " should hold " + OneConfigBridge.ENABLED_PROPERTY + " = "
+				+ enabled + ", but holds: " + readOrMissing(file));
+	}
+
+	/** The main toggle in OneConfig's file, or {@code null} if the file or the value is missing or unreadable. */
+	private static @Nullable Boolean readOneConfigToggle(final Path file) {
+		try {
+			JsonElement value = JsonParser.parseString(Files.readString(file)).getAsJsonObject()
+					.get(OneConfigBridge.ENABLED_PROPERTY);
+			return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()
+					? value.getAsBoolean()
+					: null;
+		} catch (IOException | RuntimeException e) {
+			return null;
+		}
+	}
+
+	private static String readOrMissing(final Path file) {
+		try {
+			return Files.readString(file);
+		} catch (IOException e) {
+			return "(unreadable: " + e + ")";
+		}
+	}
+
+	/**
+	 * Opens OneConfig's mod list the way the settings screen's "Open in OneConfig" button does, takes a screenshot
+	 * with the cursor in a corner, and closes it again.
+	 */
+	private static Path screenshotOneConfigModList(final ClientGameTestContext context, final String name) {
+		context.runOnClient(client -> OneConfigBridge.openOneConfig());
+		context.waitFor(client -> client.gui.screen() != null);
+		context.waitTicks(ONECONFIG_SCREEN_TICKS);
+		context.getInput().setCursorPos(0, 0);
+		context.waitTicks(2);
+		Path screenshot = context.takeScreenshot(name);
+		context.setScreen(() -> null);
+		return screenshot;
+	}
+
+	/**
+	 * Checks that the mod's card in OneConfig's mod list follows the toggle: its name bar is OneConfig's blue while the
+	 * toggle is on and grey while it is off. Only pixels that are blue with the toggle on and grey with it off count,
+	 * so whatever looks the same in both screenshots drops out. This depends on OneConfig's look: if it fails after a
+	 * OneConfig update, start with the two screenshots.
+	 */
+	private static void checkCardFollowsToggle(final Path on, final Path off) {
+		BufferedImage onImage = readImage(on);
+		BufferedImage offImage = readImage(off);
+		check(onImage.getWidth() == offImage.getWidth() && onImage.getHeight() == offImage.getHeight(),
+				"the two screenshots of OneConfig's mod list should have the same size");
+		int count = 0;
+		int minX = Integer.MAX_VALUE;
+		int minY = Integer.MAX_VALUE;
+		int maxX = -1;
+		int maxY = -1;
+		for (int y = 0; y < onImage.getHeight(); y++) {
+			for (int x = 0; x < onImage.getWidth(); x++) {
+				if (isOneConfigBlue(onImage.getRGB(x, y)) && isOneConfigGrey(offImage.getRGB(x, y))) {
+					count++;
+					minX = Math.min(minX, x);
+					minY = Math.min(minY, y);
+					maxX = Math.max(maxX, x);
+					maxY = Math.max(maxY, y);
+				}
+			}
+		}
+		double percent = 100.0 * count / (onImage.getWidth() * onImage.getHeight());
+		LOGGER.info("The card's name bar changed from blue to grey in {} pixels ({}%), x {}..{}, y {}..{}",
+				count, String.format(Locale.ROOT, "%.2f", percent), minX, maxX, minY, maxY);
+		check(percent >= MIN_NAME_BAR_PERCENT, "the mod's card in OneConfig's mod list should follow the toggle: only "
+				+ String.format(Locale.ROOT, "%.2f", percent) + "% of the screenshot changed from blue to grey");
+	}
+
+	/** The blue of a toggle that is on, at OneConfig's default theme: about rgb(50, 81, 255). */
+	private static boolean isOneConfigBlue(final int rgb) {
+		int red = (rgb >> 16) & 0xFF;
+		int blue = rgb & 0xFF;
+		return blue > 200 && blue - red > 150;
+	}
+
+	/** The grey of a toggle that is off, at OneConfig's default theme: about rgb(51, 59, 71). */
+	private static boolean isOneConfigGrey(final int rgb) {
+		int red = (rgb >> 16) & 0xFF;
+		int blue = rgb & 0xFF;
+		return Math.abs(blue - red) < 40 && blue < 120;
+	}
+
+	private static BufferedImage readImage(final Path path) {
+		try {
+			BufferedImage image = ImageIO.read(path.toFile());
+			check(image != null, "could not read " + path);
+			return image;
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	/**

@@ -9,6 +9,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Update to Minecraft 26.4.
+- **Open in OneConfig** on the configuration screen now opens OneConfig's mod list, where the mod's card holds its toggle, instead of the mod's empty page in OneConfig.
+
+### Fixed
+
+- In OneConfig mode, the mod's card in OneConfig now follows changes made with the toggle key. It used to show the old state until the game restarted.
 
 ## [1.1.0+26.3] - 2026-12-11
 

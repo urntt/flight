@@ -5,8 +5,6 @@ import com.urntt.flight.config.FlightConfigScreen;
 import net.minecraft.client.Minecraft;
 import org.polyfrost.oneconfig.api.config.v1.ConfigEntrypoint;
 import org.polyfrost.oneconfig.api.ui.v1.OneConfigUI;
-import org.polyfrost.oneconfig.api.ui.v1.page.ModConfigTarget;
-import org.polyfrost.oneconfig.api.ui.v1.page.OneConfigDestination;
 
 /**
  * OneConfig's {@code oneconfig:config} entrypoint. OneConfig only calls it when it is installed, so this package is
@@ -19,8 +17,8 @@ public final class OneConfigIntegration implements ConfigEntrypoint {
 		// The mod's own screen holds the mode button, so OneConfig links to it.
 		context.originalScreen(() -> FlightConfigScreen.open(Minecraft.getInstance()));
 
-		// OneConfig identifies a mod's page by its config tree, whose id comes from the config file name.
-		OneConfigBridge.register(() -> config, () -> OneConfigUI.open(
-				new OneConfigDestination.ModConfig(new ModConfigTarget(config.getTree().getID(), null))));
+		// The main toggle is the only setting and sits on the mod's card, so the mod's own page in OneConfig is empty:
+		// open the mod list instead.
+		OneConfigBridge.register(() -> config, OneConfigUI::open);
 	}
 }

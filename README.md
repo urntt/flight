@@ -67,7 +67,7 @@ The first button on the configuration screen chooses where the settings come fro
 | --- | --- |
 | Disabled | You can never take off in every game mode, and the toggle key changes nothing. A flight that only the mod allowed ends. |
 | Custom | The settings on the mod's own configuration screen apply. |
-| OneConfig | The toggle on the mod's card in OneConfig, which is off by default, turns the flight ability on and off. OneConfig has no defaults, reset rules, or multiplayer settings: once you turn the mod on there, it applies in singleplayer and on every server you join. To use a different setting on some servers, use OneConfig profiles. The mod's own screen then shows the value OneConfig applies without letting you change it, and its **Open in OneConfig** button opens the mod's OneConfig page. This mode is only offered when OneConfig is installed. |
+| OneConfig | The toggle on the mod's card in OneConfig's mod list, which is off by default, turns the flight ability on and off: click the card's name bar, which is blue while the ability is on. OneConfig has no defaults, reset rules, or multiplayer settings: once you turn the mod on there, it applies in singleplayer and on every server you join. To use a different setting on some servers, use OneConfig profiles. The mod's own screen then shows the value OneConfig applies without letting you change it, and its **Open in OneConfig** button opens OneConfig's mod list. This mode is only offered when OneConfig is installed. |
 
 Until you choose a mode, OneConfig mode applies when OneConfig is installed, and custom mode otherwise. Your choice is saved, and if you choose OneConfig mode and later remove OneConfig, the custom settings apply until you install it again or choose another mode.
 
