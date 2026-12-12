@@ -94,6 +94,9 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			TestServerContext server = singleplayer.getServer();
 			// Health must only change through fall damage while it is measured.
 			server.runCommand("gamerule natural_health_regeneration false");
+			// A damaging landing makes the server resend the player's velocity, which skews the next measurement, so
+			// fall damage stays off except while checkFallDamage measures it.
+			server.runCommand("gamerule fall_damage false");
 			setGameMode(context, server, GameType.SURVIVAL);
 			waitForGround(context);
 			check(!context.computeOnClient(client -> client.player.getAbilities().mayfly),
@@ -204,6 +207,10 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 	 * suggests.
 	 */
 	private static void checkFallDamage(final ClientGameTestContext context, final TestServerContext server) {
+		// The game rule's default; the rest of the test keeps it off.
+		server.runCommand("gamerule fall_damage true");
+		check(server.computeOnServer(s -> s.getGameRules().get(GameRules.FALL_DAMAGE)),
+				"the fall_damage game rule should be back at its default, on");
 		float damage = flyUpAndLand(context, server);
 		LOGGER.info("Fall damage after flying {} blocks up and landing with default game rules: {}", FALL_HEIGHT, damage);
 		check(damage > 0.0F, "the server should apply fall damage after landing from a flight in Survival mode");

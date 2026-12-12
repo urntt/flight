@@ -60,6 +60,8 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 			// The connection is not closed with try-with-resources: the server ends it by kicking the player below.
 			TestDedicatedServerConnection connection = server.connect();
 			connection.waitForChunksRender();
+			// A damaging landing makes the server resend the player's velocity, which skews the next measurement.
+			server.runCommand("gamerule fall_damage false");
 			setGameMode(context, server, GameType.SURVIVAL);
 			waitForGround(context);
 			Scene scene = context.computeOnClient(client -> FlightClient.controller().scene());
