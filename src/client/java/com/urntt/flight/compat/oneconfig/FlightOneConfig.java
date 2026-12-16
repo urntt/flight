@@ -5,6 +5,7 @@ import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.EditableSettings;
 import com.urntt.flight.config.FlightValues;
 import com.urntt.flight.config.Module;
+import com.urntt.flight.config.ModuleOptions;
 import com.urntt.flight.config.ModuleToggles;
 import com.urntt.flight.config.SceneRules;
 import org.jspecify.annotations.Nullable;
@@ -46,6 +47,12 @@ public final class FlightOneConfig extends Config implements EditableSettings {
 	public void setToggles(final ModuleToggles toggles) {
 		this.getTree().getProp(OneConfigBridge.ENABLED_PROPERTY).setAs(toggles.isEnabled(Module.CREATIVE_FLIGHT));
 		this.save();
+	}
+
+	/** OneConfig's page has no options besides the toggle yet, so the defaults apply. */
+	@Override
+	public ModuleOptions options() {
+		return FlightValues.ONECONFIG_DEFAULTS.options();
 	}
 
 	/** OneConfig has no scene rules; its profiles take their place. */

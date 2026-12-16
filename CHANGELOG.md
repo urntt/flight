@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Add a **Speed** setting to Creative Flight, from 0% to 400% of vanilla flight, which scales both the horizontal and the vertical flying speed. Spectator mode keeps the vanilla speed.
+- Add **Take Off on Enable** to Creative Flight, off by default: turning Creative Flight on during play starts a flight right away, jumping first when on the ground. Joining a world does not count.
+
+### Changed
+
+- The flight ability is now called **Creative Flight**, and its key binding **Toggle Creative Flight**. The key binding keeps its binding.
+- The configuration file keeps each module's settings in an object of its own. Files from earlier versions are converted when the game starts, keeping their settings.
+
 ## [1.1.1+26.4] - 2026-12-13
 
 ### Changed

@@ -13,10 +13,12 @@ import com.urntt.flight.config.FlightConfig;
 import com.urntt.flight.config.FlightConfigScreen;
 import com.urntt.flight.config.FlightValues;
 import com.urntt.flight.config.Module;
+import com.urntt.flight.config.ModuleOptions;
 import com.urntt.flight.config.MultiplayerMode;
 import com.urntt.flight.config.SceneRules;
 import com.urntt.flight.config.ServerListScreen;
 import com.urntt.flight.config.SettingKeys;
+import com.urntt.flight.config.Speed;
 import com.urntt.flight.gametest.mixin.AbstractWidgetAccessor;
 import java.util.ArrayList;
 import java.util.List;
@@ -31,11 +33,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import org.jspecify.annotations.Nullable;
 
@@ -47,8 +51,8 @@ import org.jspecify.annotations.Nullable;
  */
 @SuppressWarnings("UnstableApiUsage")
 public final class FlightConfigScreenGameTest implements FabricClientGameTest {
-	/** Each module's toggle. */
-	private static final int TOGGLE_WIDGETS = Module.values().length;
+	/** Each module's toggle, Creative Flight's take off on enable, and every speed slider. */
+	private static final int MODULE_WIDGETS = Module.values().length + 1 + Speed.values().length;
 	/**
 	 * Each module's singleplayer and server defaults, the two reset rules, the multiplayer mode, and the server list
 	 * button.
@@ -83,6 +87,7 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 		checkModeCycle(context, config, oneConfigInstalled ? List.of(ConfigMode.values())
 				: List.of(ConfigMode.DISABLED, ConfigMode.CUSTOM), unchosen);
 		context.runOnClient(client -> config.setMode(ConfigMode.CUSTOM));
+		checkOptionWidgets(context, config);
 
 		context.runOnClient(client -> {
 			config.setMultiplayerMode(MultiplayerMode.WHITELIST);
@@ -139,6 +144,33 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 		}
 
 		context.runOnClient(client -> config.setEnabled(CREATIVE_FLIGHT, customDefault));
+	}
+
+	/**
+	 * In custom mode, the take off on enable toggle and the speed slider change and save Creative Flight's options.
+	 * Clicking the middle of the slider picks the middle of its range. Restores the defaults.
+	 */
+	private static void checkOptionWidgets(final ClientGameTestContext context, final FlightConfig config) {
+		context.setScreen(() -> new FlightConfigScreen(null));
+		// The option list positions its widgets while rendering, so let it render before clicking.
+		context.waitTicks(2);
+		clickWidget(context, widget -> hasName(widget, SettingKeys.TAKE_OFF_ON_ENABLE));
+		check(config.options().takeOffOnEnable(), "the take off on enable toggle should turn the option on");
+		check(FlightConfig.load(FlightConfig.defaultPath()).options().takeOffOnEnable(),
+				"take off on enable should be saved");
+
+		Speed speed = Speed.CREATIVE_FLIGHT;
+		clickWidget(context, widget -> widget instanceof AbstractSliderButton && hasName(widget, speed.key()));
+		double middle = speed.max() / 2;
+		double value = config.options().speed(speed);
+		LOGGER.info("Clicking the middle of the {} slider set it to {}", speed, value);
+		check(Math.abs(value - middle) <= Speed.PRECISION + 1.0e-9,
+				"clicking the middle of the " + speed + " slider should set about " + middle + ", got " + value);
+		check(FlightConfig.load(FlightConfig.defaultPath()).options().speed(speed) == value,
+				"the speed from the slider should be saved");
+		parkCursor(context);
+		context.takeScreenshot("flight-config-options-changed");
+		context.runOnClient(client -> config.setOptions(ModuleOptions.DEFAULTS));
 	}
 
 	/**
@@ -294,13 +326,15 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 
 	/** Clicks the first widget of the open screen that matches, with the real mouse. */
 	private static void clickWidget(final ClientGameTestContext context, final Predicate<AbstractWidget> matches) {
-		double[] position = context.computeOnClient(client -> {
-			AbstractWidget widget = widgets(client).stream()
-					.filter(matches)
-					.findFirst()
-					.orElseThrow(() -> new AssertionError("widget to click not found"));
-			return windowCenter(client, widget);
-		});
+		context.runOnClient(client -> scrollIntoView(client, widgets(client).stream()
+				.filter(matches)
+				.findFirst()
+				.orElseThrow(() -> new AssertionError("widget to click not found"))));
+		context.waitTicks(2);
+		double[] position = context.computeOnClient(client -> windowCenter(client, widgets(client).stream()
+				.filter(matches)
+				.findFirst()
+				.orElseThrow()));
 		context.getInput().setCursorPos(position[0], position[1]);
 		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTick();
@@ -317,12 +351,13 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 	 * OneConfig mode has no defaults, reset rules, or multiplayer rules, so their widgets are left out there.
 	 */
 	private static void checkSettingWidgets(final ClientGameTestContext context, final ConfigMode mode) {
-		int expected = TOGGLE_WIDGETS + (mode == ConfigMode.ONECONFIG ? 0 : SCENE_RULE_WIDGETS);
+		int expected = MODULE_WIDGETS + (mode == ConfigMode.ONECONFIG ? 0 : SCENE_RULE_WIDGETS);
 		boolean editable = mode == ConfigMode.CUSTOM;
 		context.runOnClient(client -> {
 			List<AbstractWidget> settings = widgets(client).stream()
 					.filter(widget -> widget instanceof CycleButton<?> cycle
 							&& (cycle.getValue() instanceof Boolean || cycle.getValue() instanceof MultiplayerMode)
+							|| widget instanceof AbstractSliderButton
 							|| widget instanceof Button && hasKey(widget, SettingKeys.EDIT_SERVERS))
 					.toList();
 			check(settings.size() == expected, "expected " + expected + " setting widgets in " + mode + " mode, found "
@@ -337,6 +372,18 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 	/** Whether the widget's message is the translation of {@code key}. */
 	private static boolean hasKey(final AbstractWidget widget, final String key) {
 		return widget.getMessage().getContents() instanceof TranslatableContents contents && contents.getKey().equals(key);
+	}
+
+	/**
+	 * Whether the widget shows the setting translated from {@code key} next to its value, as cycle buttons and option
+	 * sliders do.
+	 */
+	private static boolean hasName(final AbstractWidget widget, final String key) {
+		return widget.getMessage().getContents() instanceof TranslatableContents contents
+				&& contents.getArgs().length == 2
+				&& contents.getArgs()[0] instanceof Component name
+				&& name.getContents() instanceof TranslatableContents nameContents
+				&& nameContents.getKey().equals(key);
 	}
 
 	private static List<AbstractWidget> widgets(final Minecraft client) {

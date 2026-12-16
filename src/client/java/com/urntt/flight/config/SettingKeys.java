@@ -18,6 +18,13 @@ public final class SettingKeys {
 	/** The modules' names, which also name their sections and their toggles. */
 	public static final String CREATIVE_FLIGHT = PREFIX + "creative_flight";
 
+	public static final String TAKE_OFF_ON_ENABLE = CREATIVE_FLIGHT + ".take_off_on_enable";
+	public static final String CREATIVE_FLIGHT_SPEED = CREATIVE_FLIGHT + ".speed";
+
+	/** The units of the speed settings' values. */
+	public static final String PERCENT = PREFIX + "unit.percent";
+	public static final String BLOCKS_PER_SECOND = PREFIX + "unit.blocks_per_second";
+
 	public static final String SINGLEPLAYER_DEFAULT = PREFIX + "singleplayer_default";
 	public static final String MULTIPLAYER_DEFAULT = PREFIX + "multiplayer_default";
 	public static final String RESET_ON_WORLD_EXIT = PREFIX + "reset_on_world_exit";

@@ -2,6 +2,7 @@ package com.urntt.flight.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.urntt.flight.FlightClient;
+import com.urntt.flight.FlightController;
 import com.urntt.flight.config.Module;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Abilities;
@@ -25,15 +26,38 @@ public abstract class LocalPlayerMixin {
 
 	/**
 	 * Ends a flight that only this mod allowed once Creative Flight is no longer active, for example after its toggle
-	 * key turned it off, so the player is never left flying without the {@code mayfly} ability.
+	 * key turned it off, so the player is never left flying without the {@code mayfly} ability. When Creative Flight
+	 * has just been turned on and its take off on enable option is on, starts a flight instead, as double-tapping jump
+	 * would: jumping first when on the ground, and not while swimming or riding.
 	 */
 	@Inject(method = "aiStep", at = @At("HEAD"))
-	private void flight$endUnallowedFlight(final CallbackInfo ci) {
+	private void flight$updateCreativeFlight(final CallbackInfo ci) {
 		LocalPlayer player = (LocalPlayer) (Object) this;
 		Abilities abilities = player.getAbilities();
-		if (abilities.flying && !abilities.mayfly && !FlightClient.controller().isActive(Module.CREATIVE_FLIGHT)) {
+		FlightController controller = FlightClient.controller();
+		boolean justEnabled = controller.creativeFlightJustEnabled();
+		if (abilities.flying && !abilities.mayfly && !controller.isActive(Module.CREATIVE_FLIGHT)) {
 			abilities.flying = false;
 			player.onUpdateAbilities();
+		} else if (justEnabled && controller.options().takeOffOnEnable() && !abilities.flying && !player.isSwimming()
+				&& !player.isPassenger()) {
+			abilities.flying = true;
+			if (player.onGround()) {
+				player.jumpFromGround();
+			}
+			player.onUpdateAbilities();
 		}
+	}
+
+	/**
+	 * Scales the vertical push of flying up or down by Creative Flight's speed. Spectator mode keeps the vanilla
+	 * speed, which its scroll wheel adjusts.
+	 */
+	@ModifyExpressionValue(method = "aiStep",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Abilities;getFlyingSpeed()F"))
+	private float flight$scaleVerticalFlyingSpeed(final float speed) {
+		return ((LocalPlayer) (Object) this).isSpectator()
+				? speed
+				: speed * FlightClient.controller().creativeFlightSpeedFactor();
 	}
 }

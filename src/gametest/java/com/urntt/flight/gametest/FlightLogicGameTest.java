@@ -13,9 +13,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.urntt.flight.config.FlightConfig;
 import com.urntt.flight.config.FlightValues;
+import com.urntt.flight.config.ModuleOptions;
 import com.urntt.flight.config.ModuleToggles;
 import com.urntt.flight.config.MultiplayerMode;
 import com.urntt.flight.config.SceneRules;
+import com.urntt.flight.config.Speed;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -49,6 +51,9 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		checkModes(directory);
 		checkWithoutSceneRules();
 		checkAbilityUpdateRule(directory);
+		checkSpeeds();
+		checkOptions(directory);
+		checkCreativeFlight(directory);
 		GameTestSupport.LOGGER.info("Logic checks passed");
 	}
 
@@ -312,6 +317,85 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		modeController.onDisconnect();
 	}
 
+	/** Every speed is clamped to its range and rounded to its precision; not a number becomes zero. */
+	private static void checkSpeeds() {
+		for (Speed speed : Speed.values()) {
+			check(speed.normalize(-1.0) == 0.0, speed + " should not go below zero");
+			check(speed.normalize(1.0e9) == speed.max(), speed + " should stop at " + speed.max());
+			check(speed.normalize(Double.NaN) == 0.0, speed + " should turn not a number into zero");
+			check(speed.normalize(speed.defaultValue()) == speed.defaultValue(), speed + "'s default should be in range");
+			check(speed.normalize(1.26) == 1.3 && speed.normalize(1.24) == 1.2,
+					speed + " should round to " + Speed.PRECISION);
+			check(speed.fromSteps(speed.toSteps(speed.max())) == speed.max() && speed.toSteps(speed.max()) == speed.maxSteps(),
+					speed + "'s slider steps should cover its range");
+			check(ModuleOptions.DEFAULTS.speed(speed) == speed.defaultValue(), speed + " should default to "
+					+ speed.defaultValue());
+		}
+		check(Speed.CREATIVE_FLIGHT.defaultValue() == 1.0 && Speed.CREATIVE_FLIGHT.max() == 4.0,
+				"Creative Flight's speed should default to vanilla and reach four times vanilla");
+		check(Speed.CREATIVE_FLIGHT.format(1.5).getString().equals("150%"),
+				"a multiple should show as a percentage, got " + Speed.CREATIVE_FLIGHT.format(1.5).getString());
+		check(!ModuleOptions.DEFAULTS.takeOffOnEnable(), "take off on enable should be off by default");
+	}
+
+	/** Options from the file are brought into range, written back, and saved when changed. */
+	private static void checkOptions(final Path directory) {
+		Path path = directory.resolve("options.json");
+		write(path, "{\"creativeFlight\": {\"enabled\": true, \"takeOffOnEnable\": true, \"speed\": 9.87}}");
+		FlightConfig config = FlightConfig.load(path);
+		check(config.options().takeOffOnEnable(), "take off on enable should be read from the file");
+		check(config.options().speed(Speed.CREATIVE_FLIGHT) == Speed.MAX_MULTIPLE,
+				"a speed above the range should be clamped, got " + config.options().speed(Speed.CREATIVE_FLIGHT));
+		JsonObject saved = JsonParser.parseString(read(path)).getAsJsonObject().getAsJsonObject("creativeFlight");
+		check(saved.get("speed").getAsDouble() == Speed.MAX_MULTIPLE,
+				"the clamped speed should be written back: " + saved);
+
+		config.setOptions(config.options().withSpeed(Speed.CREATIVE_FLIGHT, 2.04).withTakeOffOnEnable(false));
+		ModuleOptions reloaded = FlightConfig.load(path).options();
+		check(reloaded.speed(Speed.CREATIVE_FLIGHT) == 2.0 && !reloaded.takeOffOnEnable(),
+				"changed options should be saved, got " + reloaded);
+
+		write(path, "{\"creativeFlight\": {\"enabled\": true}}");
+		check(FlightConfig.load(path).options().equals(ModuleOptions.DEFAULTS),
+				"missing options should take their defaults");
+	}
+
+	/**
+	 * Creative Flight's speed applies only while it is active, and turning it on during play is noticed once, unlike
+	 * joining a world with it on or a reset turning it on.
+	 */
+	private static void checkCreativeFlight(final Path directory) {
+		FlightConfig config = FlightConfig.load(directory.resolve("creative.json"));
+		config.setEnabled(CREATIVE_FLIGHT, true);
+		config.setOptions(config.options().withSpeed(Speed.CREATIVE_FLIGHT, 2.5));
+		FlightController controller = customController(config);
+		check(controller.creativeFlightSpeedFactor() == 1.0F, "outside a world the vanilla speed should apply");
+
+		controller.onJoin(Scene.SINGLEPLAYER);
+		check(controller.creativeFlightSpeedFactor() == 2.5F,
+				"an active Creative Flight should apply its speed, got " + controller.creativeFlightSpeedFactor());
+		check(!controller.creativeFlightJustEnabled(), "joining a world with Creative Flight on should not count");
+		config.setEnabled(CREATIVE_FLIGHT, false);
+		check(controller.creativeFlightSpeedFactor() == 1.0F, "an inactive Creative Flight should keep the vanilla speed");
+		check(!controller.creativeFlightJustEnabled(), "turning Creative Flight off should not count");
+		check(controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.ENABLED, "the toggle should turn it on");
+		check(controller.creativeFlightJustEnabled(), "turning Creative Flight on during play should count");
+		check(!controller.creativeFlightJustEnabled(), "turning Creative Flight on should count only once");
+		controller.onDisconnect();
+
+		config.setEnabled(CREATIVE_FLIGHT, false);
+		config.setSingleplayerDefault(CREATIVE_FLIGHT, true);
+		config.setResetOnWorldExit(true);
+		controller.onJoin(Scene.SINGLEPLAYER);
+		check(config.toggles().isEnabled(CREATIVE_FLIGHT), "the reset should turn Creative Flight on");
+		check(!controller.creativeFlightJustEnabled(), "a reset on joining a world should not count");
+		controller.onDisconnect();
+
+		controller.onJoin(SERVER_A);
+		check(controller.creativeFlightSpeedFactor() == 1.0F, "a ruled-out server should keep the vanilla speed");
+		controller.onDisconnect();
+	}
+
 	/** A controller that reads the custom settings of {@code config}, whatever its mode. */
 	private static FlightController customController(final FlightConfig config) {
 		return new FlightController(() -> config, () -> Optional.of(config));
@@ -329,6 +413,11 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		@Override
 		public void setToggles(final ModuleToggles toggles) {
 			this.toggles = toggles;
+		}
+
+		@Override
+		public ModuleOptions options() {
+			return FlightValues.ONECONFIG_DEFAULTS.options();
 		}
 
 		@Override

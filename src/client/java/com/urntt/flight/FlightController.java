@@ -3,7 +3,9 @@ package com.urntt.flight;
 import com.urntt.flight.config.EditableSettings;
 import com.urntt.flight.config.FlightSettings;
 import com.urntt.flight.config.Module;
+import com.urntt.flight.config.ModuleOptions;
 import com.urntt.flight.config.SceneRules;
+import com.urntt.flight.config.Speed;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -30,6 +32,8 @@ public final class FlightController {
 	private final Supplier<Optional<EditableSettings>> editable;
 	private Scene scene = Scene.NONE;
 	private boolean allowedWorldJoinedSinceStart = false;
+	/** Whether Creative Flight was active when {@link #creativeFlightJustEnabled()} last looked. */
+	private boolean creativeFlightWasActive = false;
 
 	/**
 	 * @param settings the settings that apply right now
@@ -65,6 +69,8 @@ public final class FlightController {
 				settings.setToggles(rules.defaults(scene instanceof Scene.Singleplayer));
 			}
 		});
+		// Joining a world with Creative Flight on does not count as turning it on.
+		this.creativeFlightWasActive = this.isActive(Module.CREATIVE_FLIGHT);
 	}
 
 	public void onDisconnect() {
@@ -77,6 +83,30 @@ public final class FlightController {
 	public boolean isActive(final Module module) {
 		FlightSettings settings = this.settings.get();
 		return settings.toggles().isEnabled(module) && this.isAllowed(settings);
+	}
+
+	/** The modules' options in the settings that apply now. */
+	public ModuleOptions options() {
+		return this.settings.get().options();
+	}
+
+	/**
+	 * Returns whether Creative Flight has become active since the last call, in the same world: by its toggle, the
+	 * configuration screen, OneConfig, or a mode change. Joining a world does not count. Call it once per tick.
+	 */
+	public boolean creativeFlightJustEnabled() {
+		boolean active = this.isActive(Module.CREATIVE_FLIGHT);
+		boolean justEnabled = active && !this.creativeFlightWasActive;
+		this.creativeFlightWasActive = active;
+		return justEnabled;
+	}
+
+	/**
+	 * The factor Creative Flight applies to the vanilla flying speed: its speed setting while it is active, and 1
+	 * otherwise.
+	 */
+	public float creativeFlightSpeedFactor() {
+		return this.isActive(Module.CREATIVE_FLIGHT) ? (float) this.options().speed(Speed.CREATIVE_FLIGHT) : 1.0F;
 	}
 
 	/**

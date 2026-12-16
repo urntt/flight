@@ -2,11 +2,14 @@ package com.urntt.flight.config;
 
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.compat.OneConfigBridge;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
+import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
@@ -18,8 +21,8 @@ import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The configuration screen, built from vanilla widgets. The mode button comes first, then a section for each module,
- * then the reset and multiplayer rules. The settings can only be edited in custom mode; otherwise they are greyed out
+ * The configuration screen, built from vanilla widgets. The mode button comes first, then a section for each module
+ * with its toggle and options, then the reset and multiplayer rules. The settings can only be edited in custom mode; otherwise they are greyed out
  * and show the values that currently apply. OneConfig mode has no defaults, reset rules, or multiplayer rules, so
  * their widgets are left out there.
  */
@@ -60,7 +63,10 @@ public final class FlightConfigScreen extends OptionsSubScreen {
 		}
 	}
 
-	/** Adds the module's section: its toggle and, where there are scene rules, the states a reset restores. */
+	/**
+	 * Adds the module's section: its toggle, its options, and, where there are scene rules, the states a reset
+	 * restores.
+	 */
 	private void addModule(final Module module, final FlightSettings shown, final @Nullable SceneRules rules,
 			final boolean editable) {
 		if (this.list == null) {
@@ -74,6 +80,7 @@ public final class FlightConfigScreen extends OptionsSubScreen {
 				});
 		this.toggleButtons.put(module, toggle);
 		this.list.addBig(toggle);
+		this.addRows(this.moduleOptions(module, shown.options(), editable));
 		if (rules == null) {
 			return;
 		}
@@ -94,6 +101,47 @@ public final class FlightConfigScreen extends OptionsSubScreen {
 		this.singleplayerDefaultButtons.put(module, singleplayer);
 		this.multiplayerDefaultButtons.put(module, multiplayer);
 		this.list.addSmall(List.of(singleplayer, multiplayer));
+	}
+
+	/** The widgets of the module's options: Creative Flight's take off on enable, then the module's speeds. */
+	private List<AbstractWidget> moduleOptions(final Module module, final ModuleOptions shown, final boolean editable) {
+		List<AbstractWidget> widgets = new ArrayList<>();
+		if (module == Module.CREATIVE_FLIGHT) {
+			widgets.add(toggle(SettingKeys.TAKE_OFF_ON_ENABLE, shown.takeOffOnEnable(), editable, takeOff ->
+					this.config.setOptions(this.config.options().withTakeOffOnEnable(takeOff))));
+		}
+		for (Speed speed : Speed.values()) {
+			if (speed.module() == module) {
+				widgets.add(this.slider(speed, shown, editable));
+			}
+		}
+		return widgets;
+	}
+
+	/** A slider in {@link Speed#PRECISION} steps that shows the speed with its unit. */
+	private AbstractWidget slider(final Speed speed, final ModuleOptions shown, final boolean editable) {
+		OptionInstance<Integer> option = new OptionInstance<>(speed.key(),
+				OptionInstance.cachedConstantTooltip(description(speed.key())),
+				(caption, steps) -> Options.genericValueLabel(caption, speed.format(speed.fromSteps(steps))),
+				new OptionInstance.IntRange(0, speed.maxSteps()), speed.toSteps(shown.speed(speed)),
+				steps -> this.config.setOptions(this.config.options().withSpeed(speed, speed.fromSteps(steps))));
+		AbstractWidget slider = option.createButton(this.options);
+		slider.active = editable;
+		return slider;
+	}
+
+	/** Adds the widgets two per row; an odd last one fills its row. */
+	private void addRows(final List<AbstractWidget> widgets) {
+		if (this.list == null) {
+			return;
+		}
+		for (int i = 0; i < widgets.size(); i += 2) {
+			if (i + 1 < widgets.size()) {
+				this.list.addSmall(widgets.subList(i, i + 2));
+			} else {
+				this.list.addBig(widgets.get(i));
+			}
+		}
 	}
 
 	/** Shows the current state of every module on its button, after turning one on may have turned others off. */

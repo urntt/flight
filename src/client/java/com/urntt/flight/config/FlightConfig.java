@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
@@ -130,6 +131,16 @@ public final class FlightConfig implements EditableSettings {
 	}
 
 	@Override
+	public ModuleOptions options() {
+		return this.settings.options();
+	}
+
+	public void setOptions(final ModuleOptions options) {
+		this.settings.setOptions(options);
+		this.save();
+	}
+
+	@Override
 	public SceneRules sceneRules() {
 		Settings s = this.settings;
 		return new SceneRules(s.toggles(state -> state.singleplayerDefault), s.toggles(state -> state.multiplayerDefault),
@@ -233,9 +244,20 @@ public final class FlightConfig implements EditableSettings {
 			}
 		}
 
+		private ModuleOptions options() {
+			return new ModuleOptions(this.creativeFlight.takeOffOnEnable,
+					Map.of(Speed.CREATIVE_FLIGHT, this.creativeFlight.speed));
+		}
+
+		private void setOptions(final ModuleOptions options) {
+			this.creativeFlight.takeOffOnEnable = options.takeOffOnEnable();
+			this.creativeFlight.speed = options.speed(Speed.CREATIVE_FLIGHT);
+		}
+
 		/**
 		 * Moves a 1.x file's settings to Creative Flight, replaces values Gson could not map (unknown multiplayer mode
-		 * names, missing objects or lists), keeps at most one exclusive module on, and tidies the server list. An
+		 * names, missing objects or lists), keeps at most one exclusive module on, brings every speed into its range,
+		 * and tidies the server list. An
 		 * unknown or missing configuration mode stays {@code null}, which counts as no choice.
 		 */
 		private void normalize() {
@@ -257,6 +279,7 @@ public final class FlightConfig implements EditableSettings {
 			this.setToggles(this.toggles(state -> state.enabled), (state, on) -> state.enabled = on);
 			this.setToggles(this.toggles(state -> state.singleplayerDefault), (state, on) -> state.singleplayerDefault = on);
 			this.setToggles(this.toggles(state -> state.multiplayerDefault), (state, on) -> state.multiplayerDefault = on);
+			this.setOptions(this.options());
 
 			if (this.multiplayerMode == null) {
 				this.multiplayerMode = SceneRules.DEFAULTS.multiplayerMode();
@@ -290,6 +313,9 @@ public final class FlightConfig implements EditableSettings {
 	}
 
 	private static final class CreativeFlight extends ModuleState {
+		private boolean takeOffOnEnable = ModuleOptions.DEFAULTS.takeOffOnEnable();
+		private double speed = ModuleOptions.DEFAULTS.speed(Speed.CREATIVE_FLIGHT);
+
 		CreativeFlight() {
 			super(Module.CREATIVE_FLIGHT);
 		}

@@ -25,6 +25,8 @@ import com.urntt.flight.FlightClient;
 import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.FlightConfigScreen;
+import com.urntt.flight.config.ModuleOptions;
+import com.urntt.flight.config.Speed;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -73,6 +75,10 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 	 * must cover. It covers about 0.65% of the 854 x 480 window.
 	 */
 	private static final double MIN_NAME_BAR_PERCENT = 0.3;
+	/** Ticks for the flying speed to build up or die down before and between measurements. */
+	private static final int SPEED_SETTLE_TICKS = 20;
+	/** Ticks over which a flying speed is averaged. */
+	private static final int SPEED_MEASURE_TICKS = 10;
 
 	@Override
 	public void runTest(final ClientGameTestContext context) {
@@ -134,11 +140,17 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			context.waitTick();
 			check(isEnabled(context, CREATIVE_FLIGHT), "toggle key should enable the feature again");
 
+			checkCreativeFlightSpeed(context);
+			checkTakeOffOnEnable(context, toggleKey);
 			checkKeysInOtherModes(context, toggleKey);
 			checkSettingsKeyAndGameRules(context, openSettingsKey);
 
-			// Leave this world disabled to check the reset on world exit below.
-			configure(context, config -> config.setResetOnWorldExit(true));
+			// Leave this world disabled to check the reset on world exit below, and that joining the next world with
+			// Creative Flight on does not start a flight.
+			configure(context, config -> {
+				config.setResetOnWorldExit(true);
+				config.setOptions(config.options().withTakeOffOnEnable(true));
+			});
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
 			check(!isEnabled(context, CREATIVE_FLIGHT), "toggle key should disable the feature before leaving");
@@ -147,6 +159,9 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
 			singleplayer.getConnection().waitForChunksRender();
 			check(isEnabled(context, CREATIVE_FLIGHT), "reset on world exit should restore the singleplayer default");
+			context.waitTicks(5);
+			check(!isFlying(context), "joining a world with Creative Flight on should not start a flight");
+			configure(context, config -> config.setOptions(ModuleOptions.DEFAULTS));
 
 			configure(context, config -> config.setResetOnWorldExit(false));
 			context.getInput().pressKey(toggleKey);
@@ -162,6 +177,88 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		configure(context, config -> config.setEnabled(CREATIVE_FLIGHT, true));
 		unbindKey(context, toggleKey);
 		unbindKey(context, openSettingsKey);
+	}
+
+	/**
+	 * Measures flying at twice the vanilla speed: both the horizontal and the vertical speed double. Expects
+	 * Creative Flight on and the player on the ground in Survival mode, and leaves them so.
+	 */
+	private static void checkCreativeFlightSpeed(final ClientGameTestContext context) {
+		double[] vanilla = measureFlightSpeeds(context, "at 100% speed");
+		configure(context, config -> config.setOptions(config.options().withSpeed(Speed.CREATIVE_FLIGHT, 2.0)));
+		double[] doubled = measureFlightSpeeds(context, "at 200% speed");
+		configure(context, config -> config.setOptions(ModuleOptions.DEFAULTS));
+		String[] axes = {"horizontal", "vertical"};
+		for (int i = 0; i < axes.length; i++) {
+			double ratio = doubled[i] / vanilla[i];
+			LOGGER.info("{} flying speed at 200% is {} times the speed at 100%", axes[i], "%.3f".formatted(ratio));
+			check(Math.abs(ratio - 2.0) < 0.1, "the " + axes[i] + " flying speed at 200% should be twice the speed at "
+					+ "100%, got " + ratio + " times");
+		}
+	}
+
+	/**
+	 * Takes off, flies forward and then up from a hover, and lands. Returns the horizontal and the vertical speed in
+	 * blocks per tick, each averaged over {@link #SPEED_MEASURE_TICKS} ticks once the speed has built up. Flight speeds
+	 * up the same way at every speed setting, so the measurements can be compared.
+	 */
+	private static double[] measureFlightSpeeds(final ClientGameTestContext context, final String situation) {
+		checkTakesOff(context, "before measuring the flying speed " + situation);
+		context.waitTicks(SPEED_SETTLE_TICKS);
+
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(SPEED_SETTLE_TICKS);
+		double[] start = horizontalPosition(context);
+		context.waitTicks(SPEED_MEASURE_TICKS);
+		double[] end = horizontalPosition(context);
+		context.getInput().releaseKey(options -> options.keyUp);
+		double horizontal = Math.hypot(end[0] - start[0], end[1] - start[1]) / SPEED_MEASURE_TICKS;
+		context.waitTicks(SPEED_SETTLE_TICKS);
+
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(SPEED_SETTLE_TICKS);
+		double startY = y(context);
+		context.waitTicks(SPEED_MEASURE_TICKS);
+		double vertical = (y(context) - startY) / SPEED_MEASURE_TICKS;
+		context.getInput().releaseKey(options -> options.keyJump);
+
+		LOGGER.info("Flying speed {}: {} blocks/tick horizontally, {} blocks/tick up", situation,
+				"%.4f".formatted(horizontal), "%.4f".formatted(vertical));
+		descendToGround(context);
+		return new double[] {horizontal, vertical};
+	}
+
+	private static double[] horizontalPosition(final ClientGameTestContext context) {
+		return context.computeOnClient(client -> new double[] {client.player.getX(), client.player.getZ()});
+	}
+
+	/**
+	 * Turning Creative Flight on starts a flight only with take off on enable, and then jumps off the ground first.
+	 * Expects Creative Flight on and the player on the ground in Survival mode, and leaves them so.
+	 */
+	private static void checkTakeOffOnEnable(final ClientGameTestContext context, final KeyMapping toggleKey) {
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		context.getInput().pressKey(toggleKey);
+		context.waitTicks(5);
+		check(isEnabled(context, CREATIVE_FLIGHT) && !isFlying(context),
+				"turning Creative Flight on should not start a flight while take off on enable is off");
+
+		configure(context, config -> config.setOptions(config.options().withTakeOffOnEnable(true)));
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		double ground = y(context);
+		context.getInput().pressKey(toggleKey);
+		context.waitTicks(5);
+		double height = y(context) - ground;
+		LOGGER.info("Height 5 ticks after turning Creative Flight on with take off on enable: {}",
+				"%.2f".formatted(height));
+		check(isEnabled(context, CREATIVE_FLIGHT) && isFlying(context),
+				"turning Creative Flight on should start a flight with take off on enable");
+		check(height > 0.5, "taking off on enable should jump off the ground first, rose " + height + " blocks");
+		descendToGround(context);
+		check(!isFlying(context), "landing should end the flight started on enable");
+		configure(context, config -> config.setOptions(ModuleOptions.DEFAULTS));
 	}
 
 	/**
