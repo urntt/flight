@@ -2,6 +2,7 @@ package com.urntt.flight;
 
 import com.urntt.flight.config.EditableSettings;
 import com.urntt.flight.config.FlightSettings;
+import com.urntt.flight.config.Module;
 import com.urntt.flight.config.SceneRules;
 import java.util.List;
 import java.util.Optional;
@@ -9,17 +10,17 @@ import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Decides whether the local player may fly right now, from the settings of the configuration mode and the current
- * {@link Scene}. It is the only place that combines the toggle state with the scene rules (defaults, reset rules, and
+ * Decides which modules are active right now, from the settings of the configuration mode and the current
+ * {@link Scene}. It is the only place that combines the toggles with the scene rules (defaults, reset rules, and
  * multiplayer rules), and it owns the rule that keeps the player flying across ability updates. Settings without
  * scene rules, which OneConfig's are, allow every scene and reset nothing.
  */
 public final class FlightController {
-	/** Outcome of {@link #toggle()}. */
+	/** Outcome of {@link #toggle(Module)}. */
 	public enum ToggleResult {
 		ENABLED,
 		DISABLED,
-		/** The current server is not allowed, so the toggle state was left unchanged. */
+		/** The current server is not allowed, so the toggles were left unchanged. */
 		BLOCKED,
 		/** Disabled mode is selected, so nothing was changed. */
 		UNAVAILABLE
@@ -45,8 +46,8 @@ public final class FlightController {
 	}
 
 	/**
-	 * Called when the player joins a world. On an allowed scene, restores the scene's default state if a reset rule
-	 * applies: always with "reset on world exit", and for the first allowed world since the game started with
+	 * Called when the player joins a world. On an allowed scene, restores every module's default state for the scene
+	 * if a reset rule applies: always with "reset on world exit", and for the first allowed world since the game started with
 	 * "reset on game exit". Applying the reset on join instead of on exit lets it pick the next scene's default and
 	 * also works after a crash. Disabled mode and settings without scene rules change nothing.
 	 */
@@ -61,9 +62,7 @@ public final class FlightController {
 		this.editable.get().ifPresent(settings -> {
 			SceneRules rules = settings.sceneRules();
 			if (rules != null && (rules.resetOnWorldExit() || (rules.resetOnGameExit() && firstWorld))) {
-				settings.setEnabled(scene instanceof Scene.Singleplayer
-						? rules.singleplayerDefault()
-						: rules.multiplayerDefault());
+				settings.setToggles(rules.defaults(scene instanceof Scene.Singleplayer));
 			}
 		});
 	}
@@ -73,15 +72,15 @@ public final class FlightController {
 	}
 
 	/**
-	 * Returns whether the local player may fly now in every game mode.
+	 * Returns whether {@code module} applies now: it is on, and the current scene allows it.
 	 */
-	public boolean isActive() {
+	public boolean isActive(final Module module) {
 		FlightSettings settings = this.settings.get();
-		return settings.enabled() && this.isAllowed(settings);
+		return settings.toggles().isEnabled(module) && this.isAllowed(settings);
 	}
 
 	/**
-	 * Returns whether the multiplayer rules allow the feature in the current scene.
+	 * Returns whether the multiplayer rules allow the modules in the current scene.
 	 */
 	public boolean isAllowed() {
 		return this.isAllowed(this.settings.get());
@@ -101,22 +100,23 @@ public final class FlightController {
 	}
 
 	/**
-	 * Returns the flying state after the game mode or the server changes the player's abilities. While the feature is
-	 * active, such an update may start flight, as in vanilla, but never ends it: only the player ends flight, by
+	 * Returns the flying state after the game mode or the server changes the player's abilities. While Creative Flight
+	 * is active, such an update may start flight, as in vanilla, but never ends it: only the player ends flight, by
 	 * double-tapping jump or by landing.
 	 *
 	 * @param wasFlying whether the player was flying before the update
 	 * @param updated the flying state the update would set
 	 */
 	public boolean flyingAfterAbilityUpdate(final boolean wasFlying, final boolean updated) {
-		return updated || (wasFlying && this.isActive());
+		return updated || (wasFlying && this.isActive(Module.CREATIVE_FLIGHT));
 	}
 
 	/**
-	 * Flips and saves the toggle state in the settings of the configuration mode. Disabled mode changes nothing, and
-	 * the state stays unchanged on a server the multiplayer rules rule out.
+	 * Flips and saves the toggle of {@code module} in the settings of the configuration mode. Turning an exclusive
+	 * module on turns the other exclusive modules off. Disabled mode changes nothing, and the toggles stay unchanged on
+	 * a server the multiplayer rules rule out.
 	 */
-	public ToggleResult toggle() {
+	public ToggleResult toggle(final Module module) {
 		Optional<EditableSettings> editable = this.editable.get();
 		if (editable.isEmpty()) {
 			return ToggleResult.UNAVAILABLE;
@@ -125,8 +125,8 @@ public final class FlightController {
 			return ToggleResult.BLOCKED;
 		}
 		EditableSettings settings = editable.get();
-		boolean enabled = !settings.enabled();
-		settings.setEnabled(enabled);
+		boolean enabled = !settings.toggles().isEnabled(module);
+		settings.setEnabled(module, enabled);
 		return enabled ? ToggleResult.ENABLED : ToggleResult.DISABLED;
 	}
 

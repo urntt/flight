@@ -2,6 +2,7 @@ package com.urntt.flight.gametest;
 
 import static com.urntt.flight.gametest.GameTestSupport.LOGGER;
 import static com.urntt.flight.gametest.GameTestSupport.check;
+import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
@@ -11,6 +12,7 @@ import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.FlightConfig;
 import com.urntt.flight.config.FlightConfigScreen;
 import com.urntt.flight.config.FlightValues;
+import com.urntt.flight.config.Module;
 import com.urntt.flight.config.MultiplayerMode;
 import com.urntt.flight.config.SceneRules;
 import com.urntt.flight.config.ServerListScreen;
@@ -45,10 +47,13 @@ import org.jspecify.annotations.Nullable;
  */
 @SuppressWarnings("UnstableApiUsage")
 public final class FlightConfigScreenGameTest implements FabricClientGameTest {
-	/** The main toggle. */
-	private static final int TOGGLE_WIDGETS = 1;
-	/** Four toggles for the defaults and reset rules, the multiplayer mode, and the server list button. */
-	private static final int SCENE_RULE_WIDGETS = 4 + 2;
+	/** Each module's toggle. */
+	private static final int TOGGLE_WIDGETS = Module.values().length;
+	/**
+	 * Each module's singleplayer and server defaults, the two reset rules, the multiplayer mode, and the server list
+	 * button.
+	 */
+	private static final int SCENE_RULE_WIDGETS = 2 * Module.values().length + 2 + 2;
 	/** How long a hovered widget may take to show its tooltip. */
 	private static final int TOOLTIP_TICKS = 20;
 
@@ -103,9 +108,9 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 	private static void checkModeCycle(final ClientGameTestContext context, final FlightConfig config,
 			final List<ConfigMode> modes, final ConfigMode start) {
 		// A custom value that differs from OneConfig's default shows which settings apply in OneConfig mode.
-		boolean customDefault = FlightValues.DEFAULTS.enabled();
-		boolean oneConfigDefault = FlightValues.ONECONFIG_DEFAULTS.enabled();
-		context.runOnClient(client -> config.setEnabled(!oneConfigDefault));
+		boolean customDefault = FlightValues.DEFAULTS.toggles().isEnabled(CREATIVE_FLIGHT);
+		boolean oneConfigDefault = FlightValues.ONECONFIG_DEFAULTS.toggles().isEnabled(CREATIVE_FLIGHT);
+		context.runOnClient(client -> config.setEnabled(CREATIVE_FLIGHT, !oneConfigDefault));
 
 		int first = modes.indexOf(start);
 		for (int i = 1; i <= modes.size(); i++) {
@@ -128,12 +133,12 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 							"OneConfig mode should apply OneConfig's settings, which have no scene rules, was " + applied);
 					checkOpenInOneConfig(context);
 				}
-				case CUSTOM -> check(applied.enabled() != oneConfigDefault,
+				case CUSTOM -> check(applied.toggles().isEnabled(CREATIVE_FLIGHT) != oneConfigDefault,
 						"custom mode should apply the custom settings, was " + applied);
 			}
 		}
 
-		context.runOnClient(client -> config.setEnabled(customDefault));
+		context.runOnClient(client -> config.setEnabled(CREATIVE_FLIGHT, customDefault));
 	}
 
 	/**

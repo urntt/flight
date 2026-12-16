@@ -16,6 +16,7 @@ import static com.urntt.flight.gametest.GameTestSupport.screenshotActionBar;
 import static com.urntt.flight.gametest.GameTestSupport.setGameMode;
 import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
 import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
+import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
 
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.Scene;
@@ -47,13 +48,13 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 		configure(context, config -> {
 			// The multiplayer rules only exist in custom mode.
 			config.setMode(ConfigMode.CUSTOM);
-			config.setEnabled(true);
-			config.setMultiplayerDefault(true);
+			config.setEnabled(CREATIVE_FLIGHT, true);
+			config.setMultiplayerDefault(CREATIVE_FLIGHT, true);
 			config.setResetOnWorldExit(false);
 			config.setMultiplayerMode(MultiplayerMode.DISABLED);
 			config.setServers(List.of());
 		});
-		KeyMapping toggleKey = bindKey(context, FlightClient.TOGGLE_KEY_NAME, "key.keyboard.j");
+		KeyMapping toggleKey = bindKey(context, CREATIVE_FLIGHT.toggleKeyName(), "key.keyboard.j");
 
 		// The default server properties keep vanilla's allow-flight=false.
 		try (TestDedicatedServerContext server = context.worldBuilder().createServer()) {
@@ -71,7 +72,7 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 			checkCannotFly(context, "on a server with multiplayer disabled");
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
-			check(isEnabled(context), "a blocked toggle should leave the state unchanged");
+			check(isEnabled(context, CREATIVE_FLIGHT), "a blocked toggle should leave the state unchanged");
 			screenshotActionBar(context, "flight-blocked-on-server");
 
 			configure(context, config -> {

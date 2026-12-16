@@ -1,0 +1,41 @@
+package com.urntt.flight.config;
+
+import net.minecraft.network.chat.Component;
+
+/**
+ * The mod's modules. Each has its own toggle and toggle key. The modules that move the player themselves exclude each
+ * other: turning one of them on turns the others off.
+ */
+public enum Module {
+	/** Lets the player toggle vanilla Creative flight by double-tapping jump in every game mode. */
+	CREATIVE_FLIGHT(SettingKeys.CREATIVE_FLIGHT, "key.flight.toggle", true);
+
+	private final String key;
+	private final String toggleKeyName;
+	private final boolean exclusive;
+
+	Module(final String key, final String toggleKeyName, final boolean exclusive) {
+		this.key = key;
+		this.toggleKeyName = toggleKeyName;
+		this.exclusive = exclusive;
+	}
+
+	/** The translation key of the module's name; with {@link SettingKeys#DESCRIPTION}, of its description. */
+	public String key() {
+		return this.key;
+	}
+
+	public Component displayName() {
+		return Component.translatable(this.key);
+	}
+
+	/** The name of the module's toggle key binding, which is also its translation key. */
+	public String toggleKeyName() {
+		return this.toggleKeyName;
+	}
+
+	/** Whether the module moves the player itself, so that at most one such module is on at a time. */
+	public boolean isExclusive() {
+		return this.exclusive;
+	}
+}

@@ -2,7 +2,9 @@ package com.urntt.flight.config;
 
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.compat.OneConfigBridge;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -16,14 +18,19 @@ import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The configuration screen, built from vanilla widgets. The mode button comes first. The settings below it can only
- * be edited in custom mode; otherwise they are greyed out and show the values that currently apply. OneConfig mode
- * has no defaults, reset rules, or multiplayer rules, so their sections are left out there.
+ * The configuration screen, built from vanilla widgets. The mode button comes first, then a section for each module,
+ * then the reset and multiplayer rules. The settings can only be edited in custom mode; otherwise they are greyed out
+ * and show the values that currently apply. OneConfig mode has no defaults, reset rules, or multiplayer rules, so
+ * their widgets are left out there.
  */
 public final class FlightConfigScreen extends OptionsSubScreen {
 	private static final Component MULTIPLAYER_WARNING = Component.translatable(SettingKeys.MULTIPLAYER_WARNING);
 
 	private final FlightConfig config = FlightClient.config();
+	/** The toggle buttons, refreshed when turning an exclusive module on turns others off. */
+	private final Map<Module, CycleButton<Boolean>> toggleButtons = new EnumMap<>(Module.class);
+	private final Map<Module, CycleButton<Boolean>> singleplayerDefaultButtons = new EnumMap<>(Module.class);
+	private final Map<Module, CycleButton<Boolean>> multiplayerDefaultButtons = new EnumMap<>(Module.class);
 
 	public FlightConfigScreen(final @Nullable Screen parent) {
 		super(parent, Minecraft.getInstance().options, Component.translatable(SettingKeys.TITLE));
@@ -44,22 +51,62 @@ public final class FlightConfigScreen extends OptionsSubScreen {
 					button -> OneConfigBridge.openOneConfig()).build());
 		}
 
-		this.addGroup(SettingKeys.SECTION_CURRENT, List.of(
-				toggle(SettingKeys.ENABLED, shown.enabled(), editable, this.config::setEnabled)));
-
 		SceneRules rules = shown.sceneRules();
+		for (Module module : Module.values()) {
+			this.addModule(module, shown, rules, editable);
+		}
 		if (rules != null) {
 			this.addSceneRules(rules, editable);
 		}
 	}
 
-	/** Adds the defaults, the reset rules, and the multiplayer rules, which OneConfig mode does not have. */
+	/** Adds the module's section: its toggle and, where there are scene rules, the states a reset restores. */
+	private void addModule(final Module module, final FlightSettings shown, final @Nullable SceneRules rules,
+			final boolean editable) {
+		if (this.list == null) {
+			return;
+		}
+		this.list.addHeader(module.displayName());
+		CycleButton<Boolean> toggle = toggle(module.key(), Tooltip.create(description(module.key())),
+				shown.toggles().isEnabled(module), editable, enabled -> {
+					this.config.setEnabled(module, enabled);
+					refresh(this.toggleButtons, this.config.toggles());
+				});
+		this.toggleButtons.put(module, toggle);
+		this.list.addBig(toggle);
+		if (rules == null) {
+			return;
+		}
+		CycleButton<Boolean> singleplayer = toggle(SettingKeys.SINGLEPLAYER_DEFAULT,
+				Tooltip.create(Component.translatable(SettingKeys.SINGLEPLAYER_DEFAULT + SettingKeys.DESCRIPTION,
+						module.displayName())),
+				rules.singleplayerDefaults().isEnabled(module), editable, enabled -> {
+					this.config.setSingleplayerDefault(module, enabled);
+					refresh(this.singleplayerDefaultButtons, this.config.sceneRules().singleplayerDefaults());
+				});
+		CycleButton<Boolean> multiplayer = toggle(SettingKeys.MULTIPLAYER_DEFAULT,
+				Tooltip.create(Component.translatable(SettingKeys.MULTIPLAYER_DEFAULT + SettingKeys.DESCRIPTION,
+						module.displayName())),
+				rules.multiplayerDefaults().isEnabled(module), editable, enabled -> {
+					this.config.setMultiplayerDefault(module, enabled);
+					refresh(this.multiplayerDefaultButtons, this.config.sceneRules().multiplayerDefaults());
+				});
+		this.singleplayerDefaultButtons.put(module, singleplayer);
+		this.multiplayerDefaultButtons.put(module, multiplayer);
+		this.list.addSmall(List.of(singleplayer, multiplayer));
+	}
+
+	/** Shows the current state of every module on its button, after turning one on may have turned others off. */
+	private static void refresh(final Map<Module, CycleButton<Boolean>> buttons, final ModuleToggles toggles) {
+		buttons.forEach((module, button) -> {
+			if (button.getValue() != toggles.isEnabled(module)) {
+				button.setValue(toggles.isEnabled(module));
+			}
+		});
+	}
+
+	/** Adds the reset rules and the multiplayer rules, which OneConfig mode does not have. */
 	private void addSceneRules(final SceneRules rules, final boolean editable) {
-		this.addGroup(SettingKeys.SECTION_DEFAULTS, List.of(
-				toggle(SettingKeys.SINGLEPLAYER_DEFAULT, rules.singleplayerDefault(), editable,
-						this.config::setSingleplayerDefault),
-				toggle(SettingKeys.MULTIPLAYER_DEFAULT, rules.multiplayerDefault(), editable,
-						this.config::setMultiplayerDefault)));
 		this.addGroup(SettingKeys.SECTION_RESET, List.of(
 				toggle(SettingKeys.RESET_ON_WORLD_EXIT, rules.resetOnWorldExit(), editable,
 						this.config::setResetOnWorldExit),
@@ -116,12 +163,20 @@ public final class FlightConfigScreen extends OptionsSubScreen {
 
 	private static CycleButton<Boolean> toggle(final String key, final boolean value, final boolean editable,
 			final Consumer<Boolean> setter) {
-		Tooltip tooltip = Tooltip.create(Component.translatable(key + SettingKeys.DESCRIPTION));
+		return toggle(key, Tooltip.create(description(key)), value, editable, setter);
+	}
+
+	private static CycleButton<Boolean> toggle(final String key, final Tooltip tooltip, final boolean value,
+			final boolean editable, final Consumer<Boolean> setter) {
 		CycleButton<Boolean> button = CycleButton.onOffBuilder(value)
 				.withTooltip(ignored -> tooltip)
 				.create(Component.translatable(key), (cycleButton, newValue) -> setter.accept(newValue));
 		button.active = editable;
 		return button;
+	}
+
+	private static Component description(final String key) {
+		return Component.translatable(key + SettingKeys.DESCRIPTION);
 	}
 
 	/** Shows the screen on top of whatever screen is open. */

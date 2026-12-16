@@ -9,8 +9,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -115,30 +119,40 @@ public final class FlightConfig implements EditableSettings {
 	}
 
 	@Override
-	public boolean enabled() {
-		return this.settings.enabled;
+	public ModuleToggles toggles() {
+		return this.settings.toggles(state -> state.enabled);
 	}
 
 	@Override
-	public void setEnabled(final boolean enabled) {
-		this.settings.enabled = enabled;
+	public void setToggles(final ModuleToggles toggles) {
+		this.settings.setToggles(toggles, (state, on) -> state.enabled = on);
 		this.save();
 	}
 
 	@Override
 	public SceneRules sceneRules() {
 		Settings s = this.settings;
-		return new SceneRules(s.singleplayerDefault, s.multiplayerDefault, s.resetOnWorldExit, s.resetOnGameExit,
-				s.multiplayerMode, s.servers);
+		return new SceneRules(s.toggles(state -> state.singleplayerDefault), s.toggles(state -> state.multiplayerDefault),
+				s.resetOnWorldExit, s.resetOnGameExit, s.multiplayerMode, s.servers);
 	}
 
-	public void setSingleplayerDefault(final boolean singleplayerDefault) {
-		this.settings.singleplayerDefault = singleplayerDefault;
+	/**
+	 * Switches the state a reset restores for {@code module} in singleplayer worlds. Turning an exclusive module on
+	 * turns the other exclusive modules off there.
+	 */
+	public void setSingleplayerDefault(final Module module, final boolean enabled) {
+		ModuleToggles defaults = this.sceneRules().singleplayerDefaults().with(module, enabled);
+		this.settings.setToggles(defaults, (state, on) -> state.singleplayerDefault = on);
 		this.save();
 	}
 
-	public void setMultiplayerDefault(final boolean multiplayerDefault) {
-		this.settings.multiplayerDefault = multiplayerDefault;
+	/**
+	 * Switches the state a reset restores for {@code module} on servers the multiplayer mode allows. Turning an
+	 * exclusive module on turns the other exclusive modules off there.
+	 */
+	public void setMultiplayerDefault(final Module module, final boolean enabled) {
+		ModuleToggles defaults = this.sceneRules().multiplayerDefaults().with(module, enabled);
+		this.settings.setToggles(defaults, (state, on) -> state.multiplayerDefault = on);
 		this.save();
 	}
 
@@ -187,19 +201,63 @@ public final class FlightConfig implements EditableSettings {
 	private static final class Settings {
 		/** The mode the player chose, or {@code null} until then; Gson leaves it out of the file while it is. */
 		private @Nullable ConfigMode mode;
-		private boolean enabled = FlightValues.DEFAULTS.enabled();
-		private boolean singleplayerDefault = SceneRules.DEFAULTS.singleplayerDefault();
-		private boolean multiplayerDefault = SceneRules.DEFAULTS.multiplayerDefault();
+		private CreativeFlight creativeFlight = new CreativeFlight();
 		private boolean resetOnWorldExit = SceneRules.DEFAULTS.resetOnWorldExit();
 		private boolean resetOnGameExit = SceneRules.DEFAULTS.resetOnGameExit();
 		private MultiplayerMode multiplayerMode = SceneRules.DEFAULTS.multiplayerMode();
 		private List<String> servers = new ArrayList<>(SceneRules.DEFAULTS.servers());
 
+		/*
+		 * Up to 1.1.x the only feature, now Creative Flight, kept its toggle and defaults at the top level. They are
+		 * only read, moved to creativeFlight by normalize(), and then left out of the file, as Gson leaves out nulls.
+		 */
+		private @Nullable Boolean enabled;
+		private @Nullable Boolean singleplayerDefault;
+		private @Nullable Boolean multiplayerDefault;
+
+		private ModuleState state(final Module module) {
+			return switch (module) {
+				case CREATIVE_FLIGHT -> this.creativeFlight;
+			};
+		}
+
+		private ModuleToggles toggles(final Predicate<ModuleState> on) {
+			return new ModuleToggles(Arrays.stream(Module.values())
+					.filter(module -> on.test(this.state(module)))
+					.collect(Collectors.toSet()));
+		}
+
+		private void setToggles(final ModuleToggles toggles, final BiConsumer<ModuleState, Boolean> set) {
+			for (Module module : Module.values()) {
+				set.accept(this.state(module), toggles.isEnabled(module));
+			}
+		}
+
 		/**
-		 * Replaces values Gson could not map (unknown multiplayer mode names, a missing list) and tidies the server
-		 * list. An unknown or missing configuration mode stays {@code null}, which counts as no choice.
+		 * Moves a 1.x file's settings to Creative Flight, replaces values Gson could not map (unknown multiplayer mode
+		 * names, missing objects or lists), keeps at most one exclusive module on, and tidies the server list. An
+		 * unknown or missing configuration mode stays {@code null}, which counts as no choice.
 		 */
 		private void normalize() {
+			if (this.creativeFlight == null) {
+				this.creativeFlight = new CreativeFlight();
+			}
+			if (this.enabled != null) {
+				this.creativeFlight.enabled = this.enabled;
+				this.enabled = null;
+			}
+			if (this.singleplayerDefault != null) {
+				this.creativeFlight.singleplayerDefault = this.singleplayerDefault;
+				this.singleplayerDefault = null;
+			}
+			if (this.multiplayerDefault != null) {
+				this.creativeFlight.multiplayerDefault = this.multiplayerDefault;
+				this.multiplayerDefault = null;
+			}
+			this.setToggles(this.toggles(state -> state.enabled), (state, on) -> state.enabled = on);
+			this.setToggles(this.toggles(state -> state.singleplayerDefault), (state, on) -> state.singleplayerDefault = on);
+			this.setToggles(this.toggles(state -> state.multiplayerDefault), (state, on) -> state.multiplayerDefault = on);
+
 			if (this.multiplayerMode == null) {
 				this.multiplayerMode = SceneRules.DEFAULTS.multiplayerMode();
 			}
@@ -212,6 +270,28 @@ public final class FlightConfig implements EditableSettings {
 				}
 			}
 			this.servers = entries;
+		}
+	}
+
+	/**
+	 * A module's toggle and the states the reset rules restore, with the defaults of {@link FlightValues#DEFAULTS}.
+	 * Every subclass needs a constructor without parameters, so that Gson runs the field initializers.
+	 */
+	private abstract static class ModuleState {
+		boolean enabled;
+		boolean singleplayerDefault;
+		boolean multiplayerDefault;
+
+		ModuleState(final Module module) {
+			this.enabled = FlightValues.DEFAULTS.toggles().isEnabled(module);
+			this.singleplayerDefault = SceneRules.DEFAULTS.singleplayerDefaults().isEnabled(module);
+			this.multiplayerDefault = SceneRules.DEFAULTS.multiplayerDefaults().isEnabled(module);
+		}
+	}
+
+	private static final class CreativeFlight extends ModuleState {
+		CreativeFlight() {
+			super(Module.CREATIVE_FLIGHT);
 		}
 	}
 }

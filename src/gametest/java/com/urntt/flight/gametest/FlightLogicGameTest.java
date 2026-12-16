@@ -1,6 +1,7 @@
 package com.urntt.flight.gametest;
 
 import static com.urntt.flight.gametest.GameTestSupport.check;
+import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
 
 import com.urntt.flight.FlightController;
 import com.urntt.flight.Scene;
@@ -8,9 +9,12 @@ import com.urntt.flight.ServerAddresses;
 import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.EditableSettings;
-import com.urntt.flight.config.MultiplayerMode;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.urntt.flight.config.FlightConfig;
 import com.urntt.flight.config.FlightValues;
+import com.urntt.flight.config.ModuleToggles;
+import com.urntt.flight.config.MultiplayerMode;
 import com.urntt.flight.config.SceneRules;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -78,10 +82,10 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 
 	private static void checkDefaults(final Path directory) {
 		FlightConfig config = FlightConfig.load(directory.resolve("defaults.json"));
-		check(!config.enabled(), "the feature should be off by default");
+		check(config.toggles().equals(ModuleToggles.NONE), "every module should be off by default");
 		SceneRules rules = config.sceneRules();
-		check(!rules.singleplayerDefault(), "the singleplayer default should be off");
-		check(!rules.multiplayerDefault(), "the server default should be off");
+		check(rules.singleplayerDefaults().equals(ModuleToggles.NONE), "every singleplayer default should be off");
+		check(rules.multiplayerDefaults().equals(ModuleToggles.NONE), "every server default should be off");
 		check(!rules.resetOnWorldExit(), "reset on world exit should be off by default");
 		check(!rules.resetOnGameExit(), "reset on game exit should be off by default");
 		check(rules.multiplayerMode() == MultiplayerMode.DISABLED, "multiplayer should be disabled by default");
@@ -93,7 +97,8 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 
 	/**
 	 * A 1.0.0 file stores every setting but no mode, and its defaults were on, so its values must be kept rather than
-	 * replaced with the new defaults.
+	 * replaced with the new defaults. Up to 1.1.x, the only feature, now Creative Flight, kept its toggle and defaults
+	 * at the top level; they move to Creative Flight. A 1.1.x file also keeps its chosen mode.
 	 */
 	private static void checkUpgradeFromOlderConfig(final Path directory) {
 		Path path = directory.resolve("upgrade.json");
@@ -102,40 +107,64 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 
 		FlightConfig config = FlightConfig.load(path);
 		check(config.storedMode() == null, "a file without a mode should count as no choice");
-		check(config.enabled(), "existing settings should be kept");
+		check(config.toggles().equals(ModuleToggles.of(CREATIVE_FLIGHT)),
+				"the 1.0.0 toggle should move to Creative Flight, got " + config.toggles());
 		SceneRules rules = config.sceneRules();
-		check(rules.singleplayerDefault() && rules.multiplayerDefault(), "existing defaults should be kept");
+		check(rules.singleplayerDefaults().equals(ModuleToggles.of(CREATIVE_FLIGHT))
+				&& rules.multiplayerDefaults().equals(ModuleToggles.of(CREATIVE_FLIGHT)),
+				"the 1.0.0 defaults should move to Creative Flight, got " + rules);
 		check(rules.multiplayerMode() == MultiplayerMode.DISABLED, "an unknown mode should fall back to disabled");
 		check(rules.servers().equals(List.of("a.example.com")), "entries should be trimmed and blanks dropped");
-		String saved = read(path);
-		check(saved.contains("\"resetOnWorldExit\"") && !saved.contains("\"mode\""),
-				"missing settings should be written to the file, but no mode");
+		JsonObject saved = JsonParser.parseString(read(path)).getAsJsonObject();
+		check(saved.has("resetOnWorldExit") && !saved.has("mode"),
+				"missing settings should be written to the file, but no mode: " + saved);
+		check(!saved.has("enabled") && !saved.has("singleplayerDefault") && !saved.has("multiplayerDefault"),
+				"the 1.0.0 keys should be left out of the rewritten file: " + saved);
+		JsonObject creativeFlight = saved.getAsJsonObject("creativeFlight");
+		check(creativeFlight != null && creativeFlight.get("enabled").getAsBoolean()
+				&& creativeFlight.get("singleplayerDefault").getAsBoolean()
+				&& creativeFlight.get("multiplayerDefault").getAsBoolean(),
+				"the rewritten file should keep the values under creativeFlight: " + saved);
+		check(FlightConfig.load(path).toggles().equals(ModuleToggles.of(CREATIVE_FLIGHT)),
+				"the migrated file should load with the same values");
+
+		write(path, "{\"mode\": \"custom\", \"enabled\": false, \"singleplayerDefault\": true, "
+				+ "\"multiplayerDefault\": false, \"resetOnWorldExit\": true, \"resetOnGameExit\": false, "
+				+ "\"multiplayerMode\": \"whitelist\", \"servers\": [\"a.example.com\"]}");
+		FlightConfig upgraded = FlightConfig.load(path);
+		check(upgraded.storedMode() == ConfigMode.CUSTOM, "a 1.1.x file should keep its chosen mode");
+		check(upgraded.toggles().equals(ModuleToggles.NONE), "a 1.1.x toggle that was off should stay off");
+		SceneRules upgradedRules = upgraded.sceneRules();
+		check(upgradedRules.equals(new SceneRules(ModuleToggles.of(CREATIVE_FLIGHT), ModuleToggles.NONE, true, false,
+						MultiplayerMode.WHITELIST, List.of("a.example.com"))),
+				"a 1.1.x file should keep its scene rules, with its defaults under Creative Flight, got "
+						+ upgradedRules);
 
 		write(path, "not json {");
 		FlightConfig broken = FlightConfig.load(path);
-		check(!broken.enabled(), "an unreadable file should fall back to the defaults");
+		check(!broken.toggles().isEnabled(CREATIVE_FLIGHT), "an unreadable file should fall back to the defaults");
 		check(read(path).equals("not json {"), "an unreadable file should be left untouched");
 	}
 
 	private static void checkMultiplayerRules(final Path directory) {
 		FlightConfig config = FlightConfig.load(directory.resolve("rules.json"));
-		config.setEnabled(true);
+		config.setEnabled(CREATIVE_FLIGHT, true);
 		FlightController controller = customController(config);
 
-		check(!controller.isActive(), "nothing should be active outside a world");
+		check(!controller.isActive(CREATIVE_FLIGHT), "nothing should be active outside a world");
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(controller.isActive(), "singleplayer should always be allowed");
+		check(controller.isActive(CREATIVE_FLIGHT), "singleplayer should always be allowed");
 
 		controller.onJoin(SERVER_A);
 		check(!controller.isAllowed(), "the disabled mode should rule out every server");
-		check(controller.toggle() == FlightController.ToggleResult.BLOCKED, "toggling should be blocked");
-		check(config.enabled(), "a blocked toggle should leave the state unchanged");
+		check(controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.BLOCKED, "toggling should be blocked");
+		check(config.toggles().isEnabled(CREATIVE_FLIGHT), "a blocked toggle should leave the state unchanged");
 
 		config.setServers(List.of("a.example.com"));
 		config.setMultiplayerMode(MultiplayerMode.WHITELIST);
-		check(controller.isActive(), "a whitelisted server should be allowed");
-		check(controller.toggle() == FlightController.ToggleResult.DISABLED, "toggling should work when allowed");
-		check(controller.toggle() == FlightController.ToggleResult.ENABLED, "toggling should work when allowed");
+		check(controller.isActive(CREATIVE_FLIGHT), "a whitelisted server should be allowed");
+		check(controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.DISABLED, "toggling should work when allowed");
+		check(controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.ENABLED, "toggling should work when allowed");
 		controller.onJoin(SERVER_B);
 		check(!controller.isAllowed(), "a server missing from the whitelist should be ruled out");
 		controller.onJoin(UNKNOWN_SERVER);
@@ -149,38 +178,38 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		check(!controller.isAllowed(), "a blacklisted server should be ruled out");
 
 		controller.onDisconnect();
-		check(!controller.isActive(), "nothing should be active after disconnecting");
+		check(!controller.isActive(CREATIVE_FLIGHT), "nothing should be active after disconnecting");
 	}
 
 	private static void checkResetRules(final Path directory) {
 		FlightConfig config = FlightConfig.load(directory.resolve("reset.json"));
 		config.setResetOnGameExit(true);
-		config.setSingleplayerDefault(true);
-		config.setEnabled(false);
+		config.setSingleplayerDefault(CREATIVE_FLIGHT, true);
+		config.setEnabled(CREATIVE_FLIGHT, false);
 
 		// A fresh controller stands for a game that has just started.
 		FlightController controller = customController(config);
 		controller.onJoin(SERVER_A);
-		check(!config.enabled(), "a ruled-out server should not apply the game exit reset");
+		check(!config.toggles().isEnabled(CREATIVE_FLIGHT), "a ruled-out server should not apply the game exit reset");
 		controller.onDisconnect();
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(config.enabled(), "the first allowed world after starting should restore the default");
+		check(config.toggles().isEnabled(CREATIVE_FLIGHT), "the first allowed world after starting should restore the default");
 		controller.onDisconnect();
-		config.setEnabled(false);
+		config.setEnabled(CREATIVE_FLIGHT, false);
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(!config.enabled(), "later worlds should keep the state without reset on world exit");
+		check(!config.toggles().isEnabled(CREATIVE_FLIGHT), "later worlds should keep the state without reset on world exit");
 		controller.onDisconnect();
 
 		config.setResetOnWorldExit(true);
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(config.enabled(), "reset on world exit should restore the singleplayer default");
+		check(config.toggles().isEnabled(CREATIVE_FLIGHT), "reset on world exit should restore the singleplayer default");
 		controller.onDisconnect();
 
 		config.setMultiplayerMode(MultiplayerMode.WHITELIST);
 		config.setServers(List.of("a.example.com"));
-		config.setMultiplayerDefault(false);
+		config.setMultiplayerDefault(CREATIVE_FLIGHT, false);
 		controller.onJoin(SERVER_A);
-		check(!config.enabled(), "an allowed server should restore the server default");
+		check(!config.toggles().isEnabled(CREATIVE_FLIGHT), "an allowed server should restore the server default");
 		controller.onDisconnect();
 	}
 
@@ -208,23 +237,23 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		check(reloaded.effectiveMode() == unchosen, "OneConfig mode should apply only while OneConfig is installed, "
 				+ "expected " + unchosen + ", was " + reloaded.effectiveMode());
 
-		config.setEnabled(true);
-		config.setSingleplayerDefault(false);
+		config.setEnabled(CREATIVE_FLIGHT, true);
+		config.setSingleplayerDefault(CREATIVE_FLIGHT, false);
 		config.setResetOnWorldExit(true);
 		config.setMode(ConfigMode.DISABLED);
 		FlightController controller = new FlightController(config::effective, config::editable);
 		controller.onJoin(Scene.SINGLEPLAYER);
-		check(config.enabled(), "disabled mode should not apply the reset rules");
-		check(!controller.isActive(), "disabled mode should keep the feature off");
+		check(config.toggles().isEnabled(CREATIVE_FLIGHT), "disabled mode should not apply the reset rules");
+		check(!controller.isActive(CREATIVE_FLIGHT), "disabled mode should keep the feature off");
 		check(FlightValues.copyOf(config.effective()).equals(FlightValues.DISABLED),
 				"disabled mode should apply the disabled values");
 		check(config.editable().isEmpty(), "disabled mode should offer nothing to edit");
-		check(controller.toggle() == FlightController.ToggleResult.UNAVAILABLE,
+		check(controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.UNAVAILABLE,
 				"toggling should be unavailable in disabled mode");
-		check(config.enabled(), "toggling in disabled mode should change nothing");
+		check(config.toggles().isEnabled(CREATIVE_FLIGHT), "toggling in disabled mode should change nothing");
 
 		config.setMode(ConfigMode.CUSTOM);
-		check(controller.isActive(), "custom mode should apply the custom settings again");
+		check(controller.isActive(CREATIVE_FLIGHT), "custom mode should apply the custom settings again");
 	}
 
 	/**
@@ -234,19 +263,20 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 	private static void checkWithoutSceneRules() {
 		check(FlightValues.ONECONFIG_DEFAULTS.sceneRules() == null, "OneConfig's settings should have no scene rules");
 		SettingsWithoutSceneRules settings = new SettingsWithoutSceneRules();
-		check(!settings.enabled(), "OneConfig's toggle should be off by default");
+		check(!settings.toggles().isEnabled(CREATIVE_FLIGHT), "OneConfig's toggle should be off by default");
 		FlightController controller = new FlightController(() -> settings, () -> Optional.of(settings));
 		controller.onJoin(SERVER_A);
-		check(controller.isAllowed() && !controller.isActive(),
+		check(controller.isAllowed() && !controller.isActive(CREATIVE_FLIGHT),
 				"without scene rules, a server should be allowed while the feature stays off");
-		check(controller.toggle() == FlightController.ToggleResult.ENABLED,
+		check(controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.ENABLED,
 				"the toggle should work on any server without scene rules");
 		controller.onDisconnect();
 
 		for (Scene scene : List.of(Scene.SINGLEPLAYER, SERVER_A, SERVER_B, UNKNOWN_SERVER)) {
 			controller.onJoin(scene);
-			check(controller.isActive(), "without scene rules, the feature should be active in " + scene);
-			check(settings.enabled(), "without scene rules, joining " + scene + " should reset nothing");
+			check(controller.isActive(CREATIVE_FLIGHT), "without scene rules, the feature should be active in " + scene);
+			check(settings.toggles().isEnabled(CREATIVE_FLIGHT),
+					"without scene rules, joining " + scene + " should reset nothing");
 			controller.onDisconnect();
 		}
 	}
@@ -257,7 +287,7 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 	 */
 	private static void checkAbilityUpdateRule(final Path directory) {
 		FlightConfig config = FlightConfig.load(directory.resolve("abilities.json"));
-		config.setEnabled(true);
+		config.setEnabled(CREATIVE_FLIGHT, true);
 		FlightController controller = customController(config);
 
 		controller.onJoin(Scene.SINGLEPLAYER);
@@ -265,11 +295,11 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		check(controller.flyingAfterAbilityUpdate(false, true), "an update should still be able to start flight");
 		check(!controller.flyingAfterAbilityUpdate(false, false), "an update should not start flight on its own");
 
-		config.setEnabled(false);
+		config.setEnabled(CREATIVE_FLIGHT, false);
 		check(!controller.flyingAfterAbilityUpdate(true, false), "a disabled mod should let the update end flight");
 		check(controller.flyingAfterAbilityUpdate(false, true), "a disabled mod should keep vanilla updates");
 
-		config.setEnabled(true);
+		config.setEnabled(CREATIVE_FLIGHT, true);
 		controller.onJoin(SERVER_A);
 		check(!controller.flyingAfterAbilityUpdate(true, false), "a ruled-out server should let the update end flight");
 		controller.onDisconnect();
@@ -289,16 +319,16 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 
 	/** Editable settings without scene rules, standing in for OneConfig's, which only exist while it is installed. */
 	private static final class SettingsWithoutSceneRules implements EditableSettings {
-		private boolean enabled = FlightValues.ONECONFIG_DEFAULTS.enabled();
+		private ModuleToggles toggles = FlightValues.ONECONFIG_DEFAULTS.toggles();
 
 		@Override
-		public boolean enabled() {
-			return this.enabled;
+		public ModuleToggles toggles() {
+			return this.toggles;
 		}
 
 		@Override
-		public void setEnabled(final boolean enabled) {
-			this.enabled = enabled;
+		public void setToggles(final ModuleToggles toggles) {
+			this.toggles = toggles;
 		}
 
 		@Override

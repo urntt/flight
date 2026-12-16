@@ -4,34 +4,36 @@ import com.urntt.flight.FlightClient;
 import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.EditableSettings;
 import com.urntt.flight.config.FlightValues;
+import com.urntt.flight.config.Module;
+import com.urntt.flight.config.ModuleToggles;
 import com.urntt.flight.config.SceneRules;
 import org.jspecify.annotations.Nullable;
 import org.polyfrost.oneconfig.api.config.v1.Config;
 import org.polyfrost.oneconfig.api.config.v1.annotations.MasterToggle;
 
 /**
- * The settings OneConfig manages in OneConfig mode: the main toggle on the mod's card, off by default. There are no
- * defaults, reset rules, or multiplayer rules; OneConfig's profiles take their place, so once the toggle is on, the
- * player can take off in every game mode in singleplayer and on every server.
+ * The settings OneConfig manages in OneConfig mode: the toggle on the mod's card, which switches Creative Flight and
+ * is off by default. There are no defaults, reset rules, or multiplayer rules; OneConfig's profiles take their place,
+ * so once the toggle is on, the player can take off in every game mode in singleplayer and on every server.
  */
 public final class FlightOneConfig extends Config implements EditableSettings {
 	/** The mod icon, as named in {@code fabric.mod.json}, as a resource path for OneConfig's mod card. */
 	private static final String ICON_PATH = "/assets/" + FlightClient.MOD_ID + "/icon.png";
 
 	/**
-	 * The toggle on the mod's OneConfig card, which is the main toggle. Its name is
+	 * The toggle on the mod's OneConfig card, which switches Creative Flight. Its name is
 	 * {@link OneConfigBridge#ENABLED_PROPERTY}. Never assign it from outside OneConfig: see {@link #setEnabled}.
 	 */
 	@MasterToggle
-	public boolean enabled = FlightValues.ONECONFIG_DEFAULTS.enabled();
+	public boolean enabled = FlightValues.ONECONFIG_DEFAULTS.toggles().isEnabled(Module.CREATIVE_FLIGHT);
 
 	public FlightOneConfig() {
 		super(OneConfigBridge.CONFIG_FILE_NAME, ICON_PATH, FlightClient.MOD_ID, Category.UTILITY);
 	}
 
 	@Override
-	public boolean enabled() {
-		return this.enabled;
+	public ModuleToggles toggles() {
+		return this.enabled ? ModuleToggles.of(Module.CREATIVE_FLIGHT) : ModuleToggles.NONE;
 	}
 
 	/**
@@ -41,8 +43,8 @@ public final class FlightOneConfig extends Config implements EditableSettings {
 	 * setter of the mod's own configuration does.
 	 */
 	@Override
-	public void setEnabled(final boolean enabled) {
-		this.getTree().getProp(OneConfigBridge.ENABLED_PROPERTY).setAs(enabled);
+	public void setToggles(final ModuleToggles toggles) {
+		this.getTree().getProp(OneConfigBridge.ENABLED_PROPERTY).setAs(toggles.isEnabled(Module.CREATIVE_FLIGHT));
 		this.save();
 	}
 

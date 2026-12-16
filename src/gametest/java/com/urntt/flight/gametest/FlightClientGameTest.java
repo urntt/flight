@@ -17,6 +17,7 @@ import static com.urntt.flight.gametest.GameTestSupport.setGameMode;
 import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
 import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
 import static com.urntt.flight.gametest.GameTestSupport.y;
+import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
@@ -78,12 +79,12 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		configure(context, config -> {
 			// The reset rules only exist in custom mode.
 			config.setMode(ConfigMode.CUSTOM);
-			config.setEnabled(true);
-			config.setSingleplayerDefault(true);
+			config.setEnabled(CREATIVE_FLIGHT, true);
+			config.setSingleplayerDefault(CREATIVE_FLIGHT, true);
 			config.setResetOnWorldExit(false);
 			config.setResetOnGameExit(false);
 		});
-		KeyMapping toggleKey = bindKey(context, FlightClient.TOGGLE_KEY_NAME, "key.keyboard.j");
+		KeyMapping toggleKey = bindKey(context, CREATIVE_FLIGHT.toggleKeyName(), "key.keyboard.j");
 		KeyMapping openSettingsKey = bindKey(context, FlightClient.OPEN_SETTINGS_KEY_NAME, "key.keyboard.k");
 
 		// Commands are allowed so that the game rules can be edited from the World Options screen, as in the README.
@@ -112,16 +113,16 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
-			check(!isEnabled(context), "toggle key should disable the feature");
-			check(!loadSavedConfig().enabled(), "disabled state should be saved to the config file");
+			check(!isEnabled(context, CREATIVE_FLIGHT), "toggle key should disable the feature");
+			check(!loadSavedConfig().toggles().isEnabled(CREATIVE_FLIGHT), "disabled state should be saved to the config file");
 			screenshotActionBar(context, "flight-toggled-off");
 			checkCannotFly(context, "in Survival mode with the mod disabled");
 			checkVanillaCreativeFlight(context, server);
 
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
-			check(isEnabled(context), "toggle key should enable the feature again");
-			check(loadSavedConfig().enabled(), "enabled state should be saved to the config file");
+			check(isEnabled(context, CREATIVE_FLIGHT), "toggle key should enable the feature again");
+			check(loadSavedConfig().toggles().isEnabled(CREATIVE_FLIGHT), "enabled state should be saved to the config file");
 			screenshotActionBar(context, "flight-toggled-on");
 
 			checkTakesOff(context, "in Survival mode before turning the mod off mid-air");
@@ -131,7 +132,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			waitForGround(context);
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
-			check(isEnabled(context), "toggle key should enable the feature again");
+			check(isEnabled(context, CREATIVE_FLIGHT), "toggle key should enable the feature again");
 
 			checkKeysInOtherModes(context, toggleKey);
 			checkSettingsKeyAndGameRules(context, openSettingsKey);
@@ -140,25 +141,25 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			configure(context, config -> config.setResetOnWorldExit(true));
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
-			check(!isEnabled(context), "toggle key should disable the feature before leaving");
+			check(!isEnabled(context, CREATIVE_FLIGHT), "toggle key should disable the feature before leaving");
 		}
 
 		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
 			singleplayer.getConnection().waitForChunksRender();
-			check(isEnabled(context), "reset on world exit should restore the singleplayer default");
+			check(isEnabled(context, CREATIVE_FLIGHT), "reset on world exit should restore the singleplayer default");
 
 			configure(context, config -> config.setResetOnWorldExit(false));
 			context.getInput().pressKey(toggleKey);
 			context.waitTick();
-			check(!isEnabled(context), "toggle key should disable the feature before leaving");
+			check(!isEnabled(context, CREATIVE_FLIGHT), "toggle key should disable the feature before leaving");
 		}
 
 		try (TestSingleplayerContext singleplayer = context.worldBuilder().create()) {
 			singleplayer.getConnection().waitForChunksRender();
-			check(!isEnabled(context), "without reset on world exit the state should carry over");
+			check(!isEnabled(context, CREATIVE_FLIGHT), "without reset on world exit the state should carry over");
 		}
 
-		configure(context, config -> config.setEnabled(true));
+		configure(context, config -> config.setEnabled(CREATIVE_FLIGHT, true));
 		unbindKey(context, toggleKey);
 		unbindKey(context, openSettingsKey);
 	}
@@ -273,7 +274,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		waitForGround(context);
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
-		check(isEnabled(context), "the toggle key should change nothing in disabled mode");
+		check(isEnabled(context, CREATIVE_FLIGHT), "the toggle key should change nothing in disabled mode");
 		screenshotActionBar(context, "flight-toggle-unavailable");
 		checkCannotFly(context, "in Survival mode in disabled mode");
 		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
@@ -288,7 +289,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
 		check(isOneConfigEnabled(context), "in OneConfig mode the toggle key should change OneConfig's setting");
-		check(isEnabled(context), "in OneConfig mode the toggle key should leave the custom setting alone");
+		check(isEnabled(context, CREATIVE_FLIGHT), "in OneConfig mode the toggle key should leave the custom setting alone");
 		// Before anything opens OneConfig's screen: closing it saves, which would hide a change that was never saved.
 		checkOneConfigFile(context, true);
 		screenshotActionBar(context, "flight-toggled-in-oneconfig");
