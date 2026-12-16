@@ -3,8 +3,10 @@ package com.urntt.flight.gametest;
 import static com.urntt.flight.gametest.GameTestSupport.check;
 import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
 import static com.urntt.flight.config.Module.FREE_FLIGHT;
+import static com.urntt.flight.config.Module.ENTITY_FLIGHT;
 import static com.urntt.flight.config.Module.JETPACK;
 
+import com.urntt.flight.EntityFlight;
 import com.urntt.flight.FlightController;
 import com.urntt.flight.FreeFlight;
 import com.urntt.flight.Scene;
@@ -61,6 +63,7 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		checkCreativeFlight(directory);
 		checkExclusiveModules(directory);
 		checkFreeFlightVelocity();
+		checkEntityFlightVelocity();
 		GameTestSupport.LOGGER.info("Logic checks passed");
 	}
 
@@ -365,6 +368,14 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		write(path, "{\"creativeFlight\": {\"enabled\": true}}");
 		check(FlightConfig.load(path).options().equals(ModuleOptions.DEFAULTS),
 				"missing options should take their defaults");
+
+		write(path, "{\"entityFlight\": {\"enabled\": true, \"horizontalSpeed\": 20.0, \"descentSpeed\": 2.5}}");
+		config = FlightConfig.load(path);
+		check(config.toggles().equals(ModuleToggles.of(ENTITY_FLIGHT))
+				&& config.options().speed(Speed.ENTITY_FLIGHT_HORIZONTAL) == 20.0
+				&& config.options().speed(Speed.ENTITY_FLIGHT_VERTICAL) == Speed.ENTITY_FLIGHT_VERTICAL.defaultValue()
+				&& config.options().speed(Speed.ENTITY_FLIGHT_DESCENT) == 2.5,
+				"Entity Flight's toggle and speeds should be read from the file, got " + FlightValues.copyOf(config));
 	}
 
 	/**
@@ -419,6 +430,10 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 				"the Jetpack should exclude Free Flight and Creative Flight both ways");
 		check(ModuleToggles.of(FREE_FLIGHT, JETPACK).equals(ModuleToggles.of(FREE_FLIGHT)),
 				"of Free Flight and the Jetpack, Free Flight should be kept");
+		check(ModuleToggles.of(CREATIVE_FLIGHT).with(ENTITY_FLIGHT, true).equals(ModuleToggles.of(CREATIVE_FLIGHT, ENTITY_FLIGHT))
+				&& ModuleToggles.of(ENTITY_FLIGHT, CREATIVE_FLIGHT).with(JETPACK, true)
+						.equals(ModuleToggles.of(ENTITY_FLIGHT, JETPACK)),
+				"Entity Flight should combine with the other modules");
 
 		Path path = directory.resolve("exclusive.json");
 		write(path, "{\"creativeFlight\": {\"enabled\": true, \"singleplayerDefault\": true}, "
@@ -462,6 +477,33 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		checkVelocity(keys(false, false, false, false, false, true), 0.0F, new Vec3(0.0, -v, 0.0), "sneak");
 		checkVelocity(keys(true, true, true, true, true, true), 30.0F, Vec3.ZERO, "every key");
 		checkVelocity(keys(false, false, false, false, false, false), 30.0F, Vec3.ZERO, "no key");
+	}
+
+	/**
+	 * Entity Flight's velocity moves horizontally as Free Flight's does, rises and sinks with the vehicle keys, stays
+	 * level with both, and sinks at the descent speed with neither, whatever jump and sneak do.
+	 */
+	private static void checkEntityFlightVelocity() {
+		double h = 0.5;
+		double v = 0.25;
+		double descent = 0.1;
+		Input forward = keys(true, false, false, false, false, false);
+		Input jumpAndSneak = keys(false, false, false, false, true, true);
+		checkEntityVelocity(forward, false, false, 0.0F, new Vec3(0.0, -descent, h), "forward facing south");
+		checkEntityVelocity(forward, false, false, 90.0F, new Vec3(-h, -descent, 0.0), "forward facing west");
+		checkEntityVelocity(jumpAndSneak, true, false, 0.0F, new Vec3(0.0, v, 0.0), "the ascend key");
+		checkEntityVelocity(jumpAndSneak, false, true, 0.0F, new Vec3(0.0, -v, 0.0), "the descend key");
+		checkEntityVelocity(jumpAndSneak, true, true, 0.0F, Vec3.ZERO, "both vehicle keys");
+		checkEntityVelocity(jumpAndSneak, false, false, 0.0F, new Vec3(0.0, -descent, 0.0), "no vehicle key");
+		Vec3 hover = EntityFlight.velocity(jumpAndSneak, false, false, 0.0F, h, v, 0.0);
+		check(hover.lengthSqr() == 0.0, "a descent speed of zero should hover, got " + hover);
+	}
+
+	private static void checkEntityVelocity(final Input keys, final boolean ascend, final boolean descend,
+			final float yRot, final Vec3 expected, final String situation) {
+		Vec3 velocity = EntityFlight.velocity(keys, ascend, descend, yRot, 0.5, 0.25, 0.1);
+		check(velocity.distanceTo(expected) < 1.0e-9, "Entity Flight with " + situation + " should move " + expected
+				+ ", got " + velocity);
 	}
 
 	private static Input keys(final boolean forward, final boolean backward, final boolean left, final boolean right,

@@ -1,16 +1,21 @@
 package com.urntt.flight.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.urntt.flight.EntityFlight;
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.FlightController;
 import com.urntt.flight.FreeFlight;
 import com.urntt.flight.Jetpack;
 import com.urntt.flight.config.Module;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.PlayerRideableJumping;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -97,5 +102,16 @@ public abstract class LocalPlayerMixin {
 		return ((LocalPlayer) (Object) this).isSpectator()
 				? speed
 				: speed * FlightClient.controller().creativeFlightSpeedFactor();
+	}
+
+	/**
+	 * Holds back the jump of a vehicle that Entity Flight flies, such as a horse's leap or a camel's dash, as jump is
+	 * also the key that raises it. Without a jumpable vehicle, the jump bar is not shown either.
+	 */
+	@ModifyReturnValue(method = "jumpableVehicle", at = @At("RETURN"))
+	private @Nullable PlayerRideableJumping flight$noVehicleJumpDuringEntityFlight(
+			final @Nullable PlayerRideableJumping vehicle) {
+		Entity controlled = ((LocalPlayer) (Object) this).getControlledVehicle();
+		return controlled != null && EntityFlight.flies(controlled) ? null : vehicle;
 	}
 }

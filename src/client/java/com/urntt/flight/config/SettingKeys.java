@@ -19,11 +19,15 @@ public final class SettingKeys {
 	public static final String CREATIVE_FLIGHT = PREFIX + "creative_flight";
 	public static final String FREE_FLIGHT = PREFIX + "free_flight";
 	public static final String JETPACK = PREFIX + "jetpack";
+	public static final String ENTITY_FLIGHT = PREFIX + "entity_flight";
 
 	public static final String TAKE_OFF_ON_ENABLE = CREATIVE_FLIGHT + ".take_off_on_enable";
 	public static final String CREATIVE_FLIGHT_SPEED = CREATIVE_FLIGHT + ".speed";
 	public static final String FREE_FLIGHT_HORIZONTAL_SPEED = FREE_FLIGHT + ".horizontal_speed";
 	public static final String FREE_FLIGHT_VERTICAL_SPEED = FREE_FLIGHT + ".vertical_speed";
+	public static final String ENTITY_FLIGHT_HORIZONTAL_SPEED = ENTITY_FLIGHT + ".horizontal_speed";
+	public static final String ENTITY_FLIGHT_VERTICAL_SPEED = ENTITY_FLIGHT + ".vertical_speed";
+	public static final String ENTITY_FLIGHT_DESCENT_SPEED = ENTITY_FLIGHT + ".descent_speed";
 
 	/** The units of the speed settings' values. */
 	public static final String PERCENT = PREFIX + "unit.percent";

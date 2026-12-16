@@ -18,11 +18,13 @@ import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
 import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
 import static com.urntt.flight.gametest.GameTestSupport.y;
 import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
+import static com.urntt.flight.config.Module.ENTITY_FLIGHT;
 import static com.urntt.flight.config.Module.FREE_FLIGHT;
 import static com.urntt.flight.config.Module.JETPACK;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
+import com.urntt.flight.EntityFlight;
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.ConfigMode;
@@ -36,7 +38,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -47,15 +51,21 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.core.BlockPos;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.WorldOptionsScreen;
 import net.minecraft.client.gui.screens.options.InWorldGameRulesScreen;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -129,6 +139,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		KeyMapping openSettingsKey = bindKey(context, FlightClient.OPEN_SETTINGS_KEY_NAME, "key.keyboard.k");
 		KeyMapping freeFlightKey = bindKey(context, FREE_FLIGHT.toggleKeyName(), "key.keyboard.u");
 		KeyMapping jetpackKey = bindKey(context, JETPACK.toggleKeyName(), "key.keyboard.y");
+		KeyMapping entityFlightKey = bindKey(context, ENTITY_FLIGHT.toggleKeyName(), "key.keyboard.h");
 
 		// Commands are allowed so that the game rules can be edited from the World Options screen, as in the README.
 		try (TestSingleplayerContext singleplayer = context.worldBuilder()
@@ -181,6 +192,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			checkTakeOffOnEnable(context, toggleKey);
 			checkFreeFlight(context, server, freeFlightKey, toggleKey);
 			checkJetpack(context, server, jetpackKey, toggleKey);
+			checkEntityFlight(context, server, entityFlightKey);
 			checkKeysInOtherModes(context, toggleKey);
 			checkSettingsKeyAndGameRules(context, openSettingsKey);
 
@@ -218,6 +230,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		unbindKey(context, openSettingsKey);
 		unbindKey(context, freeFlightKey);
 		unbindKey(context, jetpackKey);
+		unbindKey(context, entityFlightKey);
 	}
 
 	/**
@@ -478,6 +491,177 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		context.waitTicks(JETPACK_TICKS * 2);
 		check(y(context) < top, "letting go of jump should let the player fall " + situation);
 		waitForGround(context);
+	}
+
+	/**
+	 * Checks Entity Flight with a boat and a saddled horse, mounted with {@code /ride}. Each rises, moves, and sinks
+	 * at the set speeds and hovers without input; a boat faces where the player looks and strafes without turning, and
+	 * falls once Entity Flight is turned off mid-air; a horse's jump is held back, as jump also raises it; sneak still
+	 * dismounts. Turning Entity Flight on leaves Creative Flight on. Expects Creative Flight on and the player on the
+	 * ground in Survival mode, and leaves them so, with Entity Flight off.
+	 */
+	private static void checkEntityFlight(final ClientGameTestContext context, final TestServerContext server,
+			final KeyMapping entityFlightKey) {
+		KeyMapping ascendKey = Objects.requireNonNull(KeyMapping.get(EntityFlight.ASCEND_KEY_NAME));
+		KeyMapping descendKey = Objects.requireNonNull(KeyMapping.get(EntityFlight.DESCEND_KEY_NAME));
+		check(context.computeOnClient(client -> ascendKey.getDefaultKey().equals(client.options.keyJump.getDefaultKey())
+				&& descendKey.getDefaultKey().equals(client.options.keySprint.getDefaultKey())),
+				"the vehicle keys should default to the jump and sprint keys");
+		context.getInput().pressKey(entityFlightKey);
+		context.waitTick();
+		check(isEnabled(context, ENTITY_FLIGHT) && isEnabled(context, CREATIVE_FLIGHT),
+				"turning Entity Flight on should leave Creative Flight on");
+		screenshotActionBar(context, "flight-entity-flight-on");
+		double horizontal = Speed.perTick(Speed.ENTITY_FLIGHT_HORIZONTAL.defaultValue());
+		double vertical = Speed.perTick(Speed.ENTITY_FLIGHT_VERTICAL.defaultValue());
+
+		mount(context, server, "oak_boat", "", AbstractBoat.class);
+		checkVehicleSpeeds(context, ascendKey, descendKey, horizontal, vertical, "a boat");
+		// The boat turns to where the player looks, and the sideways keys move it sideways instead of turning both.
+		float yaw = 60.0F;
+		context.runOnClient(client -> client.player.setYRot(yaw));
+		context.waitTick();
+		float boatYaw = context.computeOnClient(client -> client.player.getVehicle().getYRot());
+		check(Math.abs(Mth.wrapDegrees(boatYaw - yaw)) < 0.01F, "the boat should face where the player looks, "
+				+ yaw + "°, got " + boatYaw + "°");
+		Vec3 strafe = measureVehicleMovement(context, options -> options.keyLeft);
+		float yawAfter = context.computeOnClient(client -> client.player.getYRot());
+		double radians = Math.toRadians(yaw);
+		Vec3 expected = new Vec3(Math.cos(radians), 0.0, Math.sin(radians)).scale(horizontal);
+		LOGGER.info("Strafing left in a boat with Entity Flight moved {} per tick (expected {}), and the view turned "
+				+ "from {}° to {}°", strafe, expected, yaw, yawAfter);
+		check(strafe.distanceTo(expected) < SPEED_TOLERANCE, "strafing should move the boat " + expected
+				+ " per tick, got " + strafe);
+		check(Math.abs(Mth.wrapDegrees(yawAfter - yaw)) < 0.01F, "strafing should not turn the player, turned from "
+				+ yaw + "° to " + yawAfter + "°");
+		context.getInput().pressKey(entityFlightKey);
+		context.waitTick();
+		check(!isEnabled(context, ENTITY_FLIGHT), "the Entity Flight key should turn it off");
+		double before = vehicleY(context);
+		context.waitTicks(10);
+		double fell = before - vehicleY(context);
+		LOGGER.info("The boat fell {} blocks in 10 ticks after turning Entity Flight off mid-air", "%.2f".formatted(fell));
+		check(fell > 0.5, "turning Entity Flight off mid-air should let the boat fall, fell " + fell + " blocks");
+		context.waitFor(client -> client.player.getVehicle().onGround());
+		context.getInput().pressKey(entityFlightKey);
+		context.waitTick();
+		dismount(context, server, "oak_boat");
+
+		// Without Entity Flight, holding jump on a horse charges its leap, so the check below means something.
+		context.getInput().pressKey(entityFlightKey);
+		context.waitTick();
+		mount(context, server, "horse", "{Tame: 1b, equipment: {saddle: {id: \"minecraft:saddle\"}}}",
+				AbstractHorse.class);
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(5);
+		float charge = context.computeOnClient(client -> client.player.getJumpRidingScale());
+		context.getInput().releaseKey(options -> options.keyJump);
+		check(charge > 0.0F, "holding jump should charge the horse's leap without Entity Flight, got " + charge);
+		context.waitTicks(20);
+		context.waitFor(client -> client.player.getVehicle().onGround());
+		context.getInput().pressKey(entityFlightKey);
+		context.waitTick();
+		check(isEnabled(context, ENTITY_FLIGHT), "the Entity Flight key should turn it on again");
+		double startY = vehicleY(context);
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(5);
+		charge = context.computeOnClient(client -> client.player.getJumpRidingScale());
+		boolean jumpable = context.computeOnClient(client -> client.player.jumpableVehicle() != null);
+		context.getInput().releaseKey(options -> options.keyJump);
+		check(charge == 0.0F && !jumpable, "holding jump should not charge the horse's leap during Entity Flight, got "
+				+ charge + (jumpable ? " with a jump bar" : ""));
+		check(vehicleY(context) > startY + vertical * 3, "jump should raise the horse during Entity Flight");
+		checkVehicleSpeeds(context, ascendKey, descendKey, horizontal, vertical, "a horse");
+		dismount(context, server, "horse");
+		waitForGround(context);
+
+		context.getInput().pressKey(entityFlightKey);
+		context.waitTick();
+		check(!isEnabled(context, ENTITY_FLIGHT) && isEnabled(context, CREATIVE_FLIGHT),
+				"turning Entity Flight off should leave Creative Flight on");
+	}
+
+	/**
+	 * Summons {@code type} with {@code nbt} next to the player and mounts the player on it, then waits until the
+	 * player controls it.
+	 */
+	private static void mount(final ClientGameTestContext context, final TestServerContext server, final String type,
+			final String nbt, final Class<? extends Entity> vehicleClass) {
+		server.runCommand(("execute at @p run summon minecraft:" + type + " ~ ~ ~ " + nbt).strip());
+		server.runCommand("ride @p mount @n[type=minecraft:" + type + "]");
+		context.waitFor(client -> vehicleClass.isInstance(client.player.getControlledVehicle()));
+		context.waitTicks(2);
+	}
+
+	/** Checks that sneak dismounts the player, and removes the vehicle. */
+	private static void dismount(final ClientGameTestContext context, final TestServerContext server,
+			final String type) {
+		context.getInput().holdKey(options -> options.keyShift);
+		context.waitFor(client -> !client.player.isPassenger(), 20);
+		context.getInput().releaseKey(options -> options.keyShift);
+		server.runCommand("kill @e[type=minecraft:" + type + "]");
+		server.runCommand("kill @e[type=minecraft:item]");
+	}
+
+	/**
+	 * Rises, hovers, moves forward, sinks, and sinks without input at a set descent speed in the vehicle the player
+	 * controls during Entity Flight, and checks that every tick covers exactly the set distance. Ends higher than it
+	 * started.
+	 */
+	private static void checkVehicleSpeeds(final ClientGameTestContext context, final KeyMapping ascendKey,
+			final KeyMapping descendKey, final double horizontal, final double vertical, final String vehicle) {
+		double rose = measureVehicleMovement(context, options -> ascendKey).y;
+		// Rise some more, so that the sinking below stays clear of the ground.
+		context.getInput().holdKey(ascendKey);
+		context.waitTicks(FREE_FLIGHT_TICKS * 2);
+		context.getInput().releaseKey(ascendKey);
+		double before = vehicleY(context);
+		context.waitTicks(HOVER_TICKS);
+		double drift = Math.abs(vehicleY(context) - before);
+		Vec3 forward = measureVehicleMovement(context, options -> options.keyUp);
+		double sank = -measureVehicleMovement(context, options -> descendKey).y;
+		configure(context, config -> config.setOptions(config.options().withSpeed(Speed.ENTITY_FLIGHT_DESCENT, 2.0)));
+		double descent = -measureVehicleMovement(context, null).y;
+		configure(context, config -> config.setOptions(ModuleOptions.DEFAULTS));
+
+		LOGGER.info("Entity Flight in {}: rose {}, moved {} level ({} up), sank {} blocks/tick (expected {} and {}), "
+				+ "drifted {} blocks in {} ticks, and sank {} blocks/tick at 2 blocks/s", vehicle, "%.4f".formatted(rose),
+				"%.4f".formatted(forward.horizontalDistance()), "%.4f".formatted(forward.y), "%.4f".formatted(sank),
+				"%.4f".formatted(vertical), "%.4f".formatted(horizontal), "%.4f".formatted(drift), HOVER_TICKS,
+				"%.4f".formatted(descent));
+		check(Math.abs(rose - vertical) < SPEED_TOLERANCE && Math.abs(sank - vertical) < SPEED_TOLERANCE,
+				"Entity Flight should raise and lower " + vehicle + " " + vertical + " blocks/tick, got " + rose + " and "
+						+ sank);
+		check(drift < SPEED_TOLERANCE, vehicle + " should hover during Entity Flight, but moved " + drift + " blocks");
+		check(Math.abs(forward.horizontalDistance() - horizontal) < SPEED_TOLERANCE && Math.abs(forward.y) < SPEED_TOLERANCE,
+				"Entity Flight should move " + vehicle + " " + horizontal + " blocks/tick level, got " + forward);
+		check(Math.abs(descent - Speed.perTick(2.0)) < SPEED_TOLERANCE, vehicle + " should sink "
+				+ Speed.perTick(2.0) + " blocks/tick at a descent speed of 2 blocks/s, got " + descent);
+	}
+
+	/**
+	 * Holds {@code key}, or nothing if it is {@code null}, and returns the vehicle's movement per tick once it is
+	 * steady: the vehicle moves before the player takes in the keys of a tick, so it follows the movement keys a tick
+	 * late.
+	 */
+	private static Vec3 measureVehicleMovement(final ClientGameTestContext context,
+			final @Nullable Function<Options, KeyMapping> key) {
+		if (key != null) {
+			context.getInput().holdKey(key);
+		}
+		context.waitTicks(2);
+		Vec3 start = context.computeOnClient(client -> client.player.getVehicle().position());
+		context.waitTicks(FREE_FLIGHT_TICKS);
+		Vec3 end = context.computeOnClient(client -> client.player.getVehicle().position());
+		if (key != null) {
+			context.getInput().releaseKey(key);
+		}
+		context.waitTicks(2);
+		return end.subtract(start).scale(1.0 / FREE_FLIGHT_TICKS);
+	}
+
+	private static double vehicleY(final ClientGameTestContext context) {
+		return context.computeOnClient(client -> client.player.getVehicle().getY());
 	}
 
 	/** Walks forward from a standstill and returns the speed once it has built up, in blocks per tick. */

@@ -19,8 +19,10 @@ import static com.urntt.flight.gametest.GameTestSupport.setGameMode;
 import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
 import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
 import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
+import static com.urntt.flight.config.Module.ENTITY_FLIGHT;
 import static com.urntt.flight.config.Module.FREE_FLIGHT;
 
+import com.urntt.flight.EntityFlight;
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.Scene;
 import com.urntt.flight.compat.OneConfigBridge;
@@ -28,6 +30,7 @@ import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.MultiplayerMode;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
@@ -35,6 +38,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerCon
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.level.GameType;
 
 /**
@@ -46,6 +50,11 @@ import net.minecraft.world.level.GameType;
 public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 	/** Ticks to wait for the kick beyond the vanilla limit, covering the take-off and network latency. */
 	private static final int KICK_GRACE_TICKS = 100;
+	/**
+	 * How long the server lets a boat float: vanilla scales the limit by how much weaker the vehicle's gravity is than
+	 * a player's, and a boat's is half as strong.
+	 */
+	private static final int BOAT_FLOATING_TICKS = 2 * MAX_FLOATING_TICKS;
 
 	@Override
 	public void runTest(final ClientGameTestContext context) {
@@ -103,7 +112,7 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 			checkKickedForFloating(context, () -> {
 				doubleTapJump(context);
 				check(isFlying(context), "double-tapping jump should start flight on a whitelisted server");
-			}, "Creative Flight");
+			}, "Creative Flight", MAX_FLOATING_TICKS);
 
 			// Free Flight floats too, so the server kicks for it as well. The player rejoins where the kick left them, in
 			// the air.
@@ -115,8 +124,27 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 				context.getInput().releaseKey(options -> options.keyJump);
 				check(!context.computeOnClient(client -> client.player.onGround()),
 						"Free Flight should lift the player on a whitelisted server");
-			}, "Free Flight");
-			configure(context, config -> config.setEnabled(CREATIVE_FLIGHT, true));
+			}, "Free Flight", MAX_FLOATING_TICKS);
+
+			// A vehicle that Entity Flight keeps in the air floats as well.
+			configure(context, config -> {
+				config.setEnabled(CREATIVE_FLIGHT, true);
+				config.setEnabled(ENTITY_FLIGHT, true);
+			});
+			server.connect().waitForChunksRender();
+			waitForGround(context);
+			server.runCommand("execute at @p run summon minecraft:oak_boat ~ ~ ~");
+			server.runCommand("ride @p mount @n[type=minecraft:oak_boat]");
+			context.waitFor(client -> client.player.getControlledVehicle() instanceof AbstractBoat);
+			KeyMapping ascendKey = Objects.requireNonNull(KeyMapping.get(EntityFlight.ASCEND_KEY_NAME));
+			checkKickedForFloating(context, () -> {
+				context.getInput().holdKey(ascendKey);
+				context.waitTicks(4);
+				context.getInput().releaseKey(ascendKey);
+				check(!context.computeOnClient(client -> client.player.getVehicle().onGround()),
+						"Entity Flight should lift the boat on a whitelisted server");
+			}, "Entity Flight", BOAT_FLOATING_TICKS);
+			configure(context, config -> config.setEnabled(ENTITY_FLIGHT, false));
 		}
 
 		configure(context, config -> {
@@ -151,12 +179,12 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 
 	/**
 	 * Takes off with {@code takeOff}, hovers on a server that does not allow flight, and checks that the server kicks
-	 * the player, as it would any client that floats too long.
+	 * the player, as it would any client that floats longer than {@code maxFloatingTicks}.
 	 */
 	private static void checkKickedForFloating(final ClientGameTestContext context, final Runnable takeOff,
-			final String module) {
+			final String module, final int maxFloatingTicks) {
 		takeOff.run();
-		int ticks = context.waitFor(client -> client.level == null, MAX_FLOATING_TICKS + KICK_GRACE_TICKS);
+		int ticks = context.waitFor(client -> client.level == null, maxFloatingTicks + KICK_GRACE_TICKS);
 		context.waitForScreen(DisconnectedScreen.class);
 		String expectedReason = context.computeOnClient(
 				client -> Component.translatable("multiplayer.disconnect.flying").getString());

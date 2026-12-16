@@ -3,8 +3,10 @@
 	"package": "com.urntt.flight.mixin",
 	"compatibilityLevel": "JAVA_${java_version}",
 	"client": [
+		"AbstractBoatMixin",
 		"ClientPacketListenerMixin",
 		"LivingEntityAccessor",
+		"LivingEntityMixin",
 		"LocalPlayerMixin",
 		"MultiPlayerGameModeMixin",
 		"PlayerMixin"

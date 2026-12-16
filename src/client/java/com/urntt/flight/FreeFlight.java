@@ -34,22 +34,11 @@ public final class FreeFlight {
 	}
 
 	/**
-	 * The velocity for the pressed keys and the view's yaw, in blocks per tick. Forward and sideways movement add up
-	 * to the horizontal speed, so moving diagonally is not faster; jump rises and sneak sinks.
+	 * The velocity for the pressed keys and the view's yaw, in blocks per tick: the movement keys move horizontally
+	 * as {@link Movement#horizontal} does, jump rises, and sneak sinks.
 	 */
 	public static Vec3 velocity(final Input keys, final float yRot, final double horizontal, final double vertical) {
-		double forward = axis(keys.forward(), keys.backward());
-		double left = axis(keys.left(), keys.right());
-		double length = Math.hypot(forward, left);
-		double scale = length == 0.0 ? 0.0 : horizontal / length;
-		double yaw = Math.toRadians(yRot);
-		double sin = Math.sin(yaw);
-		double cos = Math.cos(yaw);
-		return new Vec3((left * cos - forward * sin) * scale, axis(keys.jump(), keys.shift()) * vertical,
-				(forward * cos + left * sin) * scale);
-	}
-
-	private static double axis(final boolean positive, final boolean negative) {
-		return (positive ? 1.0 : 0.0) - (negative ? 1.0 : 0.0);
+		return Movement.horizontal(keys, yRot, horizontal).add(0.0, Movement.axis(keys.jump(), keys.shift()) * vertical,
+				0.0);
 	}
 }

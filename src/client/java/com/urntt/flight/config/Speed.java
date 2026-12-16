@@ -16,7 +16,14 @@ public enum Speed {
 	 */
 	FREE_FLIGHT_HORIZONTAL(Module.FREE_FLIGHT, SettingKeys.FREE_FLIGHT_HORIZONTAL_SPEED, Unit.BLOCKS_PER_SECOND, 11.0),
 	/** Free Flight's speed up and down; its default is that of vanilla Creative flight, 7.5 blocks per second. */
-	FREE_FLIGHT_VERTICAL(Module.FREE_FLIGHT, SettingKeys.FREE_FLIGHT_VERTICAL_SPEED, Unit.BLOCKS_PER_SECOND, 7.5);
+	FREE_FLIGHT_VERTICAL(Module.FREE_FLIGHT, SettingKeys.FREE_FLIGHT_VERTICAL_SPEED, Unit.BLOCKS_PER_SECOND, 7.5),
+	/** Entity Flight's horizontal speed; vehicles have no common vanilla speed to scale, and boats have none. */
+	ENTITY_FLIGHT_HORIZONTAL(Module.ENTITY_FLIGHT, SettingKeys.ENTITY_FLIGHT_HORIZONTAL_SPEED, Unit.BLOCKS_PER_SECOND,
+			10.0),
+	/** Entity Flight's speed while a vehicle key is held. */
+	ENTITY_FLIGHT_VERTICAL(Module.ENTITY_FLIGHT, SettingKeys.ENTITY_FLIGHT_VERTICAL_SPEED, Unit.BLOCKS_PER_SECOND, 5.0),
+	/** How fast the vehicle sinks while no vehicle key is held; zero hovers. */
+	ENTITY_FLIGHT_DESCENT(Module.ENTITY_FLIGHT, SettingKeys.ENTITY_FLIGHT_DESCENT_SPEED, Unit.BLOCKS_PER_SECOND, 0.0);
 
 	/** The largest multiple of a vanilla speed, as in OneConfig's annotations. */
 	public static final float MAX_MULTIPLE = 4.0F;

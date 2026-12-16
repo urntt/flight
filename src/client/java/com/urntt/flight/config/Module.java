@@ -15,7 +15,13 @@ public enum Module {
 	 */
 	FREE_FLIGHT(SettingKeys.FREE_FLIGHT, "key.flight.toggle_free_flight", true),
 	/** Pushes the player up at the speed of a jump while jump is held; the player falls when it is let go. */
-	JETPACK(SettingKeys.JETPACK, "key.flight.toggle_jetpack", true);
+	JETPACK(SettingKeys.JETPACK, "key.flight.toggle_jetpack", true),
+	/**
+	 * Flies the vehicle the player controls at set speeds: the movement keys move it, the vehicle keys raise and
+	 * lower it, and without them it sinks at the set descent speed. It moves the vehicle, not the player, so it
+	 * combines with the other modules.
+	 */
+	ENTITY_FLIGHT(SettingKeys.ENTITY_FLIGHT, "key.flight.toggle_entity_flight", false);
 
 	private final String key;
 	private final String toggleKeyName;

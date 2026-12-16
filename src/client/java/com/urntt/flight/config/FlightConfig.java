@@ -215,6 +215,7 @@ public final class FlightConfig implements EditableSettings {
 		private CreativeFlight creativeFlight = new CreativeFlight();
 		private FreeFlight freeFlight = new FreeFlight();
 		private Jetpack jetpack = new Jetpack();
+		private EntityFlight entityFlight = new EntityFlight();
 		private boolean resetOnWorldExit = SceneRules.DEFAULTS.resetOnWorldExit();
 		private boolean resetOnGameExit = SceneRules.DEFAULTS.resetOnGameExit();
 		private MultiplayerMode multiplayerMode = SceneRules.DEFAULTS.multiplayerMode();
@@ -233,6 +234,7 @@ public final class FlightConfig implements EditableSettings {
 				case CREATIVE_FLIGHT -> this.creativeFlight;
 				case FREE_FLIGHT -> this.freeFlight;
 				case JETPACK -> this.jetpack;
+				case ENTITY_FLIGHT -> this.entityFlight;
 			};
 		}
 
@@ -252,7 +254,10 @@ public final class FlightConfig implements EditableSettings {
 			return new ModuleOptions(this.creativeFlight.takeOffOnEnable, Map.of(
 					Speed.CREATIVE_FLIGHT, this.creativeFlight.speed,
 					Speed.FREE_FLIGHT_HORIZONTAL, this.freeFlight.horizontalSpeed,
-					Speed.FREE_FLIGHT_VERTICAL, this.freeFlight.verticalSpeed));
+					Speed.FREE_FLIGHT_VERTICAL, this.freeFlight.verticalSpeed,
+					Speed.ENTITY_FLIGHT_HORIZONTAL, this.entityFlight.horizontalSpeed,
+					Speed.ENTITY_FLIGHT_VERTICAL, this.entityFlight.verticalSpeed,
+					Speed.ENTITY_FLIGHT_DESCENT, this.entityFlight.descentSpeed));
 		}
 
 		private void setOptions(final ModuleOptions options) {
@@ -260,6 +265,9 @@ public final class FlightConfig implements EditableSettings {
 			this.creativeFlight.speed = options.speed(Speed.CREATIVE_FLIGHT);
 			this.freeFlight.horizontalSpeed = options.speed(Speed.FREE_FLIGHT_HORIZONTAL);
 			this.freeFlight.verticalSpeed = options.speed(Speed.FREE_FLIGHT_VERTICAL);
+			this.entityFlight.horizontalSpeed = options.speed(Speed.ENTITY_FLIGHT_HORIZONTAL);
+			this.entityFlight.verticalSpeed = options.speed(Speed.ENTITY_FLIGHT_VERTICAL);
+			this.entityFlight.descentSpeed = options.speed(Speed.ENTITY_FLIGHT_DESCENT);
 		}
 
 		/**
@@ -277,6 +285,9 @@ public final class FlightConfig implements EditableSettings {
 			}
 			if (this.jetpack == null) {
 				this.jetpack = new Jetpack();
+			}
+			if (this.entityFlight == null) {
+				this.entityFlight = new EntityFlight();
 			}
 			if (this.enabled != null) {
 				this.creativeFlight.enabled = this.enabled;
@@ -348,6 +359,16 @@ public final class FlightConfig implements EditableSettings {
 	private static final class Jetpack extends ModuleState {
 		Jetpack() {
 			super(Module.JETPACK);
+		}
+	}
+
+	private static final class EntityFlight extends ModuleState {
+		private double horizontalSpeed = ModuleOptions.DEFAULTS.speed(Speed.ENTITY_FLIGHT_HORIZONTAL);
+		private double verticalSpeed = ModuleOptions.DEFAULTS.speed(Speed.ENTITY_FLIGHT_VERTICAL);
+		private double descentSpeed = ModuleOptions.DEFAULTS.speed(Speed.ENTITY_FLIGHT_DESCENT);
+
+		EntityFlight() {
+			super(Module.ENTITY_FLIGHT);
 		}
 	}
 }

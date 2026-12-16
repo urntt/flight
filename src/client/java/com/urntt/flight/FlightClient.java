@@ -41,6 +41,7 @@ public final class FlightClient implements ClientModInitializer {
 		}
 		KeyMapping openSettingsKey = KeyMappingHelper.registerKeyMapping(
 				new KeyMapping(OPEN_SETTINGS_KEY_NAME, InputConstants.UNKNOWN.getValue(), category));
+		EntityFlight.registerKeys(category);
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			toggleKeys.forEach((module, key) -> {
