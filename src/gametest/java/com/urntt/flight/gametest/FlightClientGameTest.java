@@ -19,6 +19,7 @@ import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
 import static com.urntt.flight.gametest.GameTestSupport.y;
 import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
 import static com.urntt.flight.config.Module.FREE_FLIGHT;
+import static com.urntt.flight.config.Module.JETPACK;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
@@ -52,6 +53,7 @@ import net.minecraft.client.gui.screens.WorldOptionsScreen;
 import net.minecraft.client.gui.screens.options.InWorldGameRulesScreen;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.gamerules.GameRules;
 import org.jspecify.annotations.Nullable;
@@ -89,6 +91,10 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 	private static final double SPEED_TOLERANCE = 1.0e-3;
 	/** Ticks the player must stay at the same height to hover. */
 	private static final int HOVER_TICKS = 40;
+	/** Ticks of each Jetpack climb measured. */
+	private static final int JETPACK_TICKS = 10;
+	/** How much faster a jump starts with Jump Boost II, in blocks per tick. */
+	private static final double JUMP_BOOST_II = 0.2;
 	/** Half the width of the platform for the edge check, in blocks. */
 	private static final int PLATFORM_RADIUS = 2;
 	/** Half the width of the pool for the water check, in blocks. */
@@ -122,6 +128,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		KeyMapping toggleKey = bindKey(context, CREATIVE_FLIGHT.toggleKeyName(), "key.keyboard.j");
 		KeyMapping openSettingsKey = bindKey(context, FlightClient.OPEN_SETTINGS_KEY_NAME, "key.keyboard.k");
 		KeyMapping freeFlightKey = bindKey(context, FREE_FLIGHT.toggleKeyName(), "key.keyboard.u");
+		KeyMapping jetpackKey = bindKey(context, JETPACK.toggleKeyName(), "key.keyboard.y");
 
 		// Commands are allowed so that the game rules can be edited from the World Options screen, as in the README.
 		try (TestSingleplayerContext singleplayer = context.worldBuilder()
@@ -173,6 +180,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			checkCreativeFlightSpeed(context);
 			checkTakeOffOnEnable(context, toggleKey);
 			checkFreeFlight(context, server, freeFlightKey, toggleKey);
+			checkJetpack(context, server, jetpackKey, toggleKey);
 			checkKeysInOtherModes(context, toggleKey);
 			checkSettingsKeyAndGameRules(context, openSettingsKey);
 
@@ -209,6 +217,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		unbindKey(context, toggleKey);
 		unbindKey(context, openSettingsKey);
 		unbindKey(context, freeFlightKey);
+		unbindKey(context, jetpackKey);
 	}
 
 	/**
@@ -395,6 +404,94 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		context.waitTick();
 		check(isEnabled(context, CREATIVE_FLIGHT) && !isEnabled(context, FREE_FLIGHT),
 				"turning Creative Flight on should turn Free Flight off");
+	}
+
+	/**
+	 * Checks the Jetpack, turned on with its key, which turns Creative Flight off. Walking keeps the vanilla speed,
+	 * holding jump rises steadily at the speed a jump starts with, faster with Jump Boost, letting go falls, and it
+	 * does nothing in water. Expects Creative Flight on and the player on the ground in Survival mode, and leaves them
+	 * so.
+	 */
+	private static void checkJetpack(final ClientGameTestContext context, final TestServerContext server,
+			final KeyMapping jetpackKey, final KeyMapping creativeFlightKey) {
+		double walking = walkingSpeed(context, "without the Jetpack");
+		context.getInput().pressKey(jetpackKey);
+		context.waitTick();
+		check(isEnabled(context, JETPACK) && !isEnabled(context, CREATIVE_FLIGHT),
+				"turning the Jetpack on should turn Creative Flight off");
+		screenshotActionBar(context, "flight-jetpack-on");
+		double jetpackWalking = walkingSpeed(context, "with the Jetpack");
+		check(Math.abs(jetpackWalking - walking) < SPEED_TOLERANCE,
+				"the Jetpack should keep the vanilla walking speed " + walking + ", got " + jetpackWalking);
+
+		double jump = context.computeOnClient(client -> client.player.getAttributeValue(Attributes.JUMP_STRENGTH));
+		checkJetpackRise(context, jump, "without effects");
+		server.runCommand("effect give @a minecraft:jump_boost 60 1 true");
+		context.waitTicks(2);
+		checkJetpackRise(context, jump + JUMP_BOOST_II, "with Jump Boost II");
+		server.runCommand("effect clear @a minecraft:jump_boost");
+
+		// A pit of water, one block lower than the ground around it so that the water stays put.
+		BlockPos ground = context.computeOnClient(client -> client.player.blockPosition());
+		BlockPos from = ground.offset(-POOL_RADIUS, -3, -POOL_RADIUS);
+		BlockPos to = ground.offset(POOL_RADIUS, -1, POOL_RADIUS);
+		server.runCommand(fill(from, to, "water"));
+		server.runCommand(String.format(Locale.ROOT, "tp @a %d.5 %d %d.5", ground.getX(), ground.getY() - 3, ground.getZ()));
+		context.waitFor(client -> client.player.isUnderWater());
+		double startY = y(context);
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(JETPACK_TICKS);
+		context.getInput().releaseKey(options -> options.keyJump);
+		double rose = (y(context) - startY) / JETPACK_TICKS;
+		LOGGER.info("Holding jump with the Jetpack in water rose {} blocks/tick", "%.4f".formatted(rose));
+		check(rose < jump / 2, "the Jetpack should do nothing in water, but the player rose " + rose + " blocks/tick");
+		server.runCommand(String.format(Locale.ROOT, "tp @a %d.5 %d %d.5", ground.getX() + POOL_RADIUS + 2,
+				ground.getY(), ground.getZ()));
+		server.runCommand(fill(from, to.below(), "dirt"));
+		server.runCommand(fill(from.atY(to.getY()), to, "grass_block"));
+		waitForGround(context);
+
+		context.getInput().pressKey(creativeFlightKey);
+		context.waitTick();
+		check(isEnabled(context, CREATIVE_FLIGHT) && !isEnabled(context, JETPACK),
+				"turning Creative Flight on should turn the Jetpack off");
+	}
+
+	/**
+	 * Holds jump from the ground with the Jetpack on, checks that every tick once in the air rises exactly
+	 * {@code expected} blocks, and that letting go falls back to the ground.
+	 */
+	private static void checkJetpackRise(final ClientGameTestContext context, final double expected,
+			final String situation) {
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(JETPACK_TICKS / 2);
+		double startY = y(context);
+		context.waitTicks(JETPACK_TICKS);
+		double rose = (y(context) - startY) / JETPACK_TICKS;
+		context.getInput().releaseKey(options -> options.keyJump);
+		LOGGER.info("Holding jump with the Jetpack {} rose {} blocks/tick (expected {})", situation,
+				"%.4f".formatted(rose), "%.4f".formatted(expected));
+		check(Math.abs(rose - expected) < SPEED_TOLERANCE, "the Jetpack should rise " + expected + " blocks/tick "
+				+ situation + ", got " + rose);
+		// The player keeps rising for a while after letting go, as after a jump.
+		double top = y(context);
+		context.waitTicks(JETPACK_TICKS * 2);
+		check(y(context) < top, "letting go of jump should let the player fall " + situation);
+		waitForGround(context);
+	}
+
+	/** Walks forward from a standstill and returns the speed once it has built up, in blocks per tick. */
+	private static double walkingSpeed(final ClientGameTestContext context, final String situation) {
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(SPEED_SETTLE_TICKS);
+		double[] start = horizontalPosition(context);
+		context.waitTicks(SPEED_MEASURE_TICKS);
+		double[] end = horizontalPosition(context);
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.waitTicks(SPEED_SETTLE_TICKS);
+		double speed = Math.hypot(end[0] - start[0], end[1] - start[1]) / SPEED_MEASURE_TICKS;
+		LOGGER.info("Walking speed {}: {} blocks/tick", situation, "%.4f".formatted(speed));
+		return speed;
 	}
 
 	/**

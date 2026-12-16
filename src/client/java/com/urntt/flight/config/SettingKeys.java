@@ -18,6 +18,7 @@ public final class SettingKeys {
 	/** The modules' names, which also name their sections and their toggles. */
 	public static final String CREATIVE_FLIGHT = PREFIX + "creative_flight";
 	public static final String FREE_FLIGHT = PREFIX + "free_flight";
+	public static final String JETPACK = PREFIX + "jetpack";
 
 	public static final String TAKE_OFF_ON_ENABLE = CREATIVE_FLIGHT + ".take_off_on_enable";
 	public static final String CREATIVE_FLIGHT_SPEED = CREATIVE_FLIGHT + ".speed";

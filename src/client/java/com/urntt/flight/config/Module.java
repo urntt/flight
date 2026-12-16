@@ -13,7 +13,9 @@ public enum Module {
 	 * Moves the player at set speeds in every direction, ignoring gravity, friction, and fluids, and hovers without
 	 * input.
 	 */
-	FREE_FLIGHT(SettingKeys.FREE_FLIGHT, "key.flight.toggle_free_flight", true);
+	FREE_FLIGHT(SettingKeys.FREE_FLIGHT, "key.flight.toggle_free_flight", true),
+	/** Pushes the player up at the speed of a jump while jump is held; the player falls when it is let go. */
+	JETPACK(SettingKeys.JETPACK, "key.flight.toggle_jetpack", true);
 
 	private final String key;
 	private final String toggleKeyName;

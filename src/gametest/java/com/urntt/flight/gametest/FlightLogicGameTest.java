@@ -3,6 +3,7 @@ package com.urntt.flight.gametest;
 import static com.urntt.flight.gametest.GameTestSupport.check;
 import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
 import static com.urntt.flight.config.Module.FREE_FLIGHT;
+import static com.urntt.flight.config.Module.JETPACK;
 
 import com.urntt.flight.FlightController;
 import com.urntt.flight.FreeFlight;
@@ -403,8 +404,8 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * Free Flight and Creative Flight exclude each other: turning one on turns the other off, by toggle, in the scene
-	 * defaults, and in a hand-edited file, where the first in declaration order wins.
+	 * Free Flight, Creative Flight, and the Jetpack exclude each other: turning one on turns the others off, by toggle,
+	 * in the scene defaults, and in a hand-edited file, where the first in declaration order wins.
 	 */
 	private static void checkExclusiveModules(final Path directory) {
 		check(ModuleToggles.of(CREATIVE_FLIGHT).with(FREE_FLIGHT, true).equals(ModuleToggles.of(FREE_FLIGHT)),
@@ -413,6 +414,11 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 				"turning Free Flight off should leave every module off");
 		check(ModuleToggles.of(CREATIVE_FLIGHT, FREE_FLIGHT).equals(ModuleToggles.of(CREATIVE_FLIGHT)),
 				"of two exclusive modules, the first in declaration order should be kept");
+		check(ModuleToggles.of(FREE_FLIGHT).with(JETPACK, true).equals(ModuleToggles.of(JETPACK))
+				&& ModuleToggles.of(JETPACK).with(CREATIVE_FLIGHT, true).equals(ModuleToggles.of(CREATIVE_FLIGHT)),
+				"the Jetpack should exclude Free Flight and Creative Flight both ways");
+		check(ModuleToggles.of(FREE_FLIGHT, JETPACK).equals(ModuleToggles.of(FREE_FLIGHT)),
+				"of Free Flight and the Jetpack, Free Flight should be kept");
 
 		Path path = directory.resolve("exclusive.json");
 		write(path, "{\"creativeFlight\": {\"enabled\": true, \"singleplayerDefault\": true}, "

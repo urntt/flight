@@ -214,6 +214,7 @@ public final class FlightConfig implements EditableSettings {
 		private @Nullable ConfigMode mode;
 		private CreativeFlight creativeFlight = new CreativeFlight();
 		private FreeFlight freeFlight = new FreeFlight();
+		private Jetpack jetpack = new Jetpack();
 		private boolean resetOnWorldExit = SceneRules.DEFAULTS.resetOnWorldExit();
 		private boolean resetOnGameExit = SceneRules.DEFAULTS.resetOnGameExit();
 		private MultiplayerMode multiplayerMode = SceneRules.DEFAULTS.multiplayerMode();
@@ -231,6 +232,7 @@ public final class FlightConfig implements EditableSettings {
 			return switch (module) {
 				case CREATIVE_FLIGHT -> this.creativeFlight;
 				case FREE_FLIGHT -> this.freeFlight;
+				case JETPACK -> this.jetpack;
 			};
 		}
 
@@ -272,6 +274,9 @@ public final class FlightConfig implements EditableSettings {
 			}
 			if (this.freeFlight == null) {
 				this.freeFlight = new FreeFlight();
+			}
+			if (this.jetpack == null) {
+				this.jetpack = new Jetpack();
 			}
 			if (this.enabled != null) {
 				this.creativeFlight.enabled = this.enabled;
@@ -336,6 +341,13 @@ public final class FlightConfig implements EditableSettings {
 
 		FreeFlight() {
 			super(Module.FREE_FLIGHT);
+		}
+	}
+
+	/** The Jetpack has no options besides its toggle. */
+	private static final class Jetpack extends ModuleState {
+		Jetpack() {
+			super(Module.JETPACK);
 		}
 	}
 }

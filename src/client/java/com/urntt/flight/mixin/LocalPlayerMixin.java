@@ -6,9 +6,11 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.FlightController;
 import com.urntt.flight.FreeFlight;
+import com.urntt.flight.Jetpack;
 import com.urntt.flight.config.Module;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Abilities;
+import net.minecraft.world.phys.Vec3;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -62,6 +64,20 @@ public abstract class LocalPlayerMixin {
 			target = "Lnet/minecraft/world/entity/player/Abilities;flying:Z", opcode = Opcodes.GETFIELD, ordinal = 0))
 	private boolean flight$noCrouchingDuringFreeFlight(final boolean flying) {
 		return flying || FreeFlight.moves((LocalPlayer) (Object) this);
+	}
+
+	/**
+	 * Pushes the local player up at the speed a jump starts with while the Jetpack thrusts, right before vanilla
+	 * applies the player's movement for the tick. Vanilla gravity then pulls the speed down again until the next tick.
+	 */
+	@Inject(method = "aiStep",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/AbstractClientPlayer;aiStep()V"))
+	private void flight$jetpackThrust(final CallbackInfo ci) {
+		LocalPlayer player = (LocalPlayer) (Object) this;
+		if (Jetpack.thrusts(player)) {
+			Vec3 movement = player.getDeltaMovement();
+			player.setDeltaMovement(movement.x, ((LivingEntityAccessor) player).flight$getJumpPower(), movement.z);
+		}
 	}
 
 	/** Keeps jump from opening the elytra during Free Flight, where it rises. */
