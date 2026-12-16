@@ -1,11 +1,15 @@
 package com.urntt.flight.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.FlightController;
+import com.urntt.flight.FreeFlight;
 import com.urntt.flight.config.Module;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Abilities;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -47,6 +51,24 @@ public abstract class LocalPlayerMixin {
 			}
 			player.onUpdateAbilities();
 		}
+	}
+
+	/**
+	 * Keeps the local player from crouching during Free Flight, where sneak sinks, as when flying in Creative mode. The
+	 * first read of {@code Abilities.flying} in {@code aiStep} decides whether the player crouches. Only the local
+	 * player is affected: the sneak key still reaches the server, which may show the player crouching to others.
+	 */
+	@ModifyExpressionValue(method = "aiStep", at = @At(value = "FIELD",
+			target = "Lnet/minecraft/world/entity/player/Abilities;flying:Z", opcode = Opcodes.GETFIELD, ordinal = 0))
+	private boolean flight$noCrouchingDuringFreeFlight(final boolean flying) {
+		return flying || FreeFlight.moves((LocalPlayer) (Object) this);
+	}
+
+	/** Keeps jump from opening the elytra during Free Flight, where it rises. */
+	@WrapOperation(method = "aiStep",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/player/LocalPlayer;tryToStartFallFlying()Z"))
+	private boolean flight$noGlidingDuringFreeFlight(final LocalPlayer player, final Operation<Boolean> original) {
+		return !FreeFlight.moves(player) && original.call(player);
 	}
 
 	/**

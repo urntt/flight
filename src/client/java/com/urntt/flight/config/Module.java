@@ -8,7 +8,12 @@ import net.minecraft.network.chat.Component;
  */
 public enum Module {
 	/** Lets the player toggle vanilla Creative flight by double-tapping jump in every game mode. */
-	CREATIVE_FLIGHT(SettingKeys.CREATIVE_FLIGHT, "key.flight.toggle", true);
+	CREATIVE_FLIGHT(SettingKeys.CREATIVE_FLIGHT, "key.flight.toggle", true),
+	/**
+	 * Moves the player at set speeds in every direction, ignoring gravity, friction, and fluids, and hovers without
+	 * input.
+	 */
+	FREE_FLIGHT(SettingKeys.FREE_FLIGHT, "key.flight.toggle_free_flight", true);
 
 	private final String key;
 	private final String toggleKeyName;

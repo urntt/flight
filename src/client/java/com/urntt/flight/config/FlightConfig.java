@@ -213,6 +213,7 @@ public final class FlightConfig implements EditableSettings {
 		/** The mode the player chose, or {@code null} until then; Gson leaves it out of the file while it is. */
 		private @Nullable ConfigMode mode;
 		private CreativeFlight creativeFlight = new CreativeFlight();
+		private FreeFlight freeFlight = new FreeFlight();
 		private boolean resetOnWorldExit = SceneRules.DEFAULTS.resetOnWorldExit();
 		private boolean resetOnGameExit = SceneRules.DEFAULTS.resetOnGameExit();
 		private MultiplayerMode multiplayerMode = SceneRules.DEFAULTS.multiplayerMode();
@@ -229,6 +230,7 @@ public final class FlightConfig implements EditableSettings {
 		private ModuleState state(final Module module) {
 			return switch (module) {
 				case CREATIVE_FLIGHT -> this.creativeFlight;
+				case FREE_FLIGHT -> this.freeFlight;
 			};
 		}
 
@@ -245,13 +247,17 @@ public final class FlightConfig implements EditableSettings {
 		}
 
 		private ModuleOptions options() {
-			return new ModuleOptions(this.creativeFlight.takeOffOnEnable,
-					Map.of(Speed.CREATIVE_FLIGHT, this.creativeFlight.speed));
+			return new ModuleOptions(this.creativeFlight.takeOffOnEnable, Map.of(
+					Speed.CREATIVE_FLIGHT, this.creativeFlight.speed,
+					Speed.FREE_FLIGHT_HORIZONTAL, this.freeFlight.horizontalSpeed,
+					Speed.FREE_FLIGHT_VERTICAL, this.freeFlight.verticalSpeed));
 		}
 
 		private void setOptions(final ModuleOptions options) {
 			this.creativeFlight.takeOffOnEnable = options.takeOffOnEnable();
 			this.creativeFlight.speed = options.speed(Speed.CREATIVE_FLIGHT);
+			this.freeFlight.horizontalSpeed = options.speed(Speed.FREE_FLIGHT_HORIZONTAL);
+			this.freeFlight.verticalSpeed = options.speed(Speed.FREE_FLIGHT_VERTICAL);
 		}
 
 		/**
@@ -263,6 +269,9 @@ public final class FlightConfig implements EditableSettings {
 		private void normalize() {
 			if (this.creativeFlight == null) {
 				this.creativeFlight = new CreativeFlight();
+			}
+			if (this.freeFlight == null) {
+				this.freeFlight = new FreeFlight();
 			}
 			if (this.enabled != null) {
 				this.creativeFlight.enabled = this.enabled;
@@ -318,6 +327,15 @@ public final class FlightConfig implements EditableSettings {
 
 		CreativeFlight() {
 			super(Module.CREATIVE_FLIGHT);
+		}
+	}
+
+	private static final class FreeFlight extends ModuleState {
+		private double horizontalSpeed = ModuleOptions.DEFAULTS.speed(Speed.FREE_FLIGHT_HORIZONTAL);
+		private double verticalSpeed = ModuleOptions.DEFAULTS.speed(Speed.FREE_FLIGHT_VERTICAL);
+
+		FreeFlight() {
+			super(Module.FREE_FLIGHT);
 		}
 	}
 }

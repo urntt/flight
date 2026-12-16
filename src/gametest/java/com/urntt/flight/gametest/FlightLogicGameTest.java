@@ -2,8 +2,10 @@ package com.urntt.flight.gametest;
 
 import static com.urntt.flight.gametest.GameTestSupport.check;
 import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
+import static com.urntt.flight.config.Module.FREE_FLIGHT;
 
 import com.urntt.flight.FlightController;
+import com.urntt.flight.FreeFlight;
 import com.urntt.flight.Scene;
 import com.urntt.flight.ServerAddresses;
 import com.urntt.flight.compat.OneConfigBridge;
@@ -26,6 +28,8 @@ import java.util.List;
 import java.util.Optional;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -54,6 +58,8 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		checkSpeeds();
 		checkOptions(directory);
 		checkCreativeFlight(directory);
+		checkExclusiveModules(directory);
+		checkFreeFlightVelocity();
 		GameTestSupport.LOGGER.info("Logic checks passed");
 	}
 
@@ -394,6 +400,73 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		controller.onJoin(SERVER_A);
 		check(controller.creativeFlightSpeedFactor() == 1.0F, "a ruled-out server should keep the vanilla speed");
 		controller.onDisconnect();
+	}
+
+	/**
+	 * Free Flight and Creative Flight exclude each other: turning one on turns the other off, by toggle, in the scene
+	 * defaults, and in a hand-edited file, where the first in declaration order wins.
+	 */
+	private static void checkExclusiveModules(final Path directory) {
+		check(ModuleToggles.of(CREATIVE_FLIGHT).with(FREE_FLIGHT, true).equals(ModuleToggles.of(FREE_FLIGHT)),
+				"turning Free Flight on should turn Creative Flight off");
+		check(ModuleToggles.of(FREE_FLIGHT).with(FREE_FLIGHT, false).equals(ModuleToggles.NONE),
+				"turning Free Flight off should leave every module off");
+		check(ModuleToggles.of(CREATIVE_FLIGHT, FREE_FLIGHT).equals(ModuleToggles.of(CREATIVE_FLIGHT)),
+				"of two exclusive modules, the first in declaration order should be kept");
+
+		Path path = directory.resolve("exclusive.json");
+		write(path, "{\"creativeFlight\": {\"enabled\": true, \"singleplayerDefault\": true}, "
+				+ "\"freeFlight\": {\"enabled\": true, \"singleplayerDefault\": true}}");
+		FlightConfig config = FlightConfig.load(path);
+		check(config.toggles().equals(ModuleToggles.of(CREATIVE_FLIGHT))
+				&& config.sceneRules().singleplayerDefaults().equals(ModuleToggles.of(CREATIVE_FLIGHT)),
+				"a file with both on should keep only Creative Flight on, got " + FlightValues.copyOf(config));
+		JsonObject saved = JsonParser.parseString(read(path)).getAsJsonObject().getAsJsonObject("freeFlight");
+		check(!saved.get("enabled").getAsBoolean() && !saved.get("singleplayerDefault").getAsBoolean(),
+				"the file should be rewritten with Free Flight off: " + saved);
+
+		FlightController controller = customController(config);
+		controller.onJoin(Scene.SINGLEPLAYER);
+		check(controller.toggle(FREE_FLIGHT) == FlightController.ToggleResult.ENABLED
+				&& config.toggles().equals(ModuleToggles.of(FREE_FLIGHT)),
+				"the Free Flight key should turn Creative Flight off, got " + config.toggles());
+		check(controller.isActive(FREE_FLIGHT) && !controller.isActive(CREATIVE_FLIGHT),
+				"only Free Flight should be active");
+		config.setSingleplayerDefault(FREE_FLIGHT, true);
+		check(config.sceneRules().singleplayerDefaults().equals(ModuleToggles.of(FREE_FLIGHT)),
+				"a Free Flight default should turn the Creative Flight default off");
+		controller.onDisconnect();
+	}
+
+	/**
+	 * Free Flight's velocity follows the keys relative to the view: forward along the yaw, left to its left, never
+	 * faster diagonally, jump up, sneak down, and nothing without input or with opposite keys.
+	 */
+	private static void checkFreeFlightVelocity() {
+		double h = 0.5;
+		double v = 0.25;
+		checkVelocity(keys(true, false, false, false, false, false), 0.0F, new Vec3(0.0, 0.0, h), "forward facing south");
+		checkVelocity(keys(false, true, false, false, false, false), 0.0F, new Vec3(0.0, 0.0, -h), "back facing south");
+		checkVelocity(keys(false, false, true, false, false, false), 0.0F, new Vec3(h, 0.0, 0.0), "left facing south");
+		checkVelocity(keys(true, false, false, false, false, false), 90.0F, new Vec3(-h, 0.0, 0.0), "forward facing west");
+		double diagonal = h / Math.sqrt(2.0);
+		checkVelocity(keys(true, false, false, true, false, false), 0.0F, new Vec3(-diagonal, 0.0, diagonal),
+				"forward and right facing south");
+		checkVelocity(keys(false, false, false, false, true, false), 0.0F, new Vec3(0.0, v, 0.0), "jump");
+		checkVelocity(keys(false, false, false, false, false, true), 0.0F, new Vec3(0.0, -v, 0.0), "sneak");
+		checkVelocity(keys(true, true, true, true, true, true), 30.0F, Vec3.ZERO, "every key");
+		checkVelocity(keys(false, false, false, false, false, false), 30.0F, Vec3.ZERO, "no key");
+	}
+
+	private static Input keys(final boolean forward, final boolean backward, final boolean left, final boolean right,
+			final boolean jump, final boolean shift) {
+		return new Input(forward, backward, left, right, jump, shift, false);
+	}
+
+	private static void checkVelocity(final Input keys, final float yRot, final Vec3 expected, final String situation) {
+		Vec3 velocity = FreeFlight.velocity(keys, yRot, 0.5, 0.25);
+		check(velocity.distanceTo(expected) < 1.0e-9, "Free Flight with " + situation + " should move " + expected
+				+ ", got " + velocity);
 	}
 
 	/** A controller that reads the custom settings of {@code config}, whatever its mode. */

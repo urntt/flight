@@ -18,6 +18,7 @@ import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
 import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
 import static com.urntt.flight.gametest.GameTestSupport.y;
 import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
+import static com.urntt.flight.config.Module.FREE_FLIGHT;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
@@ -36,18 +37,21 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import javax.imageio.ImageIO;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.WorldOptionsScreen;
 import net.minecraft.client.gui.screens.options.InWorldGameRulesScreen;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.gamerules.GameRules;
 import org.jspecify.annotations.Nullable;
@@ -79,9 +83,34 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 	private static final int SPEED_SETTLE_TICKS = 20;
 	/** Ticks over which a flying speed is averaged. */
 	private static final int SPEED_MEASURE_TICKS = 10;
+	/** Ticks of each Free Flight movement measured. */
+	private static final int FREE_FLIGHT_TICKS = 8;
+	/** How far, in blocks, a movement that Free Flight sets exactly may be off. */
+	private static final double SPEED_TOLERANCE = 1.0e-3;
+	/** Ticks the player must stay at the same height to hover. */
+	private static final int HOVER_TICKS = 40;
+	/** Half the width of the platform for the edge check, in blocks. */
+	private static final int PLATFORM_RADIUS = 2;
+	/** Half the width of the pool for the water check, in blocks. */
+	private static final int POOL_RADIUS = 4;
+
+	/**
+	 * The local player's pose and swimming state at the end of the last client tick. The server, which does not know
+	 * about Free Flight, sees sneak or sprint under water and sends a crouching pose or swimming, which the client
+	 * replaces with its own on its next tick, before the camera and the next frame use them. Reading them between
+	 * ticks could therefore see the server's.
+	 */
+	private static Pose poseAfterTick = Pose.STANDING;
+	private static boolean swimmingAfterTick = false;
 
 	@Override
 	public void runTest(final ClientGameTestContext context) {
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			if (client.player != null) {
+				poseAfterTick = client.player.getPose();
+				swimmingAfterTick = client.player.isSwimming();
+			}
+		});
 		configure(context, config -> {
 			// The reset rules only exist in custom mode.
 			config.setMode(ConfigMode.CUSTOM);
@@ -92,6 +121,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		});
 		KeyMapping toggleKey = bindKey(context, CREATIVE_FLIGHT.toggleKeyName(), "key.keyboard.j");
 		KeyMapping openSettingsKey = bindKey(context, FlightClient.OPEN_SETTINGS_KEY_NAME, "key.keyboard.k");
+		KeyMapping freeFlightKey = bindKey(context, FREE_FLIGHT.toggleKeyName(), "key.keyboard.u");
 
 		// Commands are allowed so that the game rules can be edited from the World Options screen, as in the README.
 		try (TestSingleplayerContext singleplayer = context.worldBuilder()
@@ -142,6 +172,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 
 			checkCreativeFlightSpeed(context);
 			checkTakeOffOnEnable(context, toggleKey);
+			checkFreeFlight(context, server, freeFlightKey, toggleKey);
 			checkKeysInOtherModes(context, toggleKey);
 			checkSettingsKeyAndGameRules(context, openSettingsKey);
 
@@ -177,6 +208,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		configure(context, config -> config.setEnabled(CREATIVE_FLIGHT, true));
 		unbindKey(context, toggleKey);
 		unbindKey(context, openSettingsKey);
+		unbindKey(context, freeFlightKey);
 	}
 
 	/**
@@ -259,6 +291,212 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		descendToGround(context);
 		check(!isFlying(context), "landing should end the flight started on enable");
 		configure(context, config -> config.setOptions(ModuleOptions.DEFAULTS));
+	}
+
+	/**
+	 * Checks Free Flight, turned on with its key, which turns Creative Flight off. Sneaking neither crouches nor slows
+	 * the player, though on the ground it still stops them at edges. The player rises, sinks, and moves at exactly the
+	 * set speeds and hovers without input, also in water, where they do not swim. Jump does not open the elytra, and
+	 * turning Free Flight off mid-air lets the player fall. Expects Creative Flight on and the player on the ground in
+	 * Survival mode, and leaves them so.
+	 */
+	private static void checkFreeFlight(final ClientGameTestContext context, final TestServerContext server,
+			final KeyMapping freeFlightKey, final KeyMapping creativeFlightKey) {
+		context.getInput().pressKey(freeFlightKey);
+		context.waitTick();
+		check(isEnabled(context, FREE_FLIGHT) && !isEnabled(context, CREATIVE_FLIGHT),
+				"turning Free Flight on should turn Creative Flight off");
+		screenshotActionBar(context, "flight-free-flight-on");
+		double horizontal = Speed.perTick(Speed.FREE_FLIGHT_HORIZONTAL.defaultValue());
+		double vertical = Speed.perTick(Speed.FREE_FLIGHT_VERTICAL.defaultValue());
+
+		// On a platform one block up, sneak still stops the player at the edge, as the server, which sees sneak held,
+		// would otherwise move them back, but neither crouches nor slows them.
+		BlockPos ground = context.computeOnClient(client -> client.player.blockPosition());
+		server.runCommand(fill(ground.offset(-PLATFORM_RADIUS, 0, -PLATFORM_RADIUS),
+				ground.offset(PLATFORM_RADIUS, 0, PLATFORM_RADIUS), "stone"));
+		server.runCommand(String.format(Locale.ROOT, "tp @a %d.5 %d %d.5", ground.getX(), ground.getY() + 1, ground.getZ()));
+		context.waitFor(client -> client.player.getY() >= ground.getY() + 1);
+		context.getInput().holdKey(options -> options.keyShift);
+		context.waitTicks(2);
+		check(context.computeOnClient(client -> client.player.onGround()), "sneak should sink onto the platform");
+		double[] start = horizontalPosition(context);
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTick();
+		double[] firstTick = horizontalPosition(context);
+		for (int tick = 1; tick < FREE_FLIGHT_TICKS; tick++) {
+			context.waitTick();
+			checkStanding(context, "while sneaking during Free Flight");
+		}
+		context.getInput().releaseKey(options -> options.keyUp);
+		double[] end = horizontalPosition(context);
+		double firstStep = Math.hypot(firstTick[0] - start[0], firstTick[1] - start[1]);
+		double moved = Math.hypot(end[0] - start[0], end[1] - start[1]);
+		LOGGER.info("Holding sneak and forward on a platform during Free Flight moved {} blocks in the first tick and {} "
+				+ "in {} ticks", "%.3f".formatted(firstStep), "%.3f".formatted(moved), FREE_FLIGHT_TICKS);
+		check(Math.abs(firstStep - horizontal) < SPEED_TOLERANCE,
+				"sneak should not slow Free Flight, moved " + firstStep + " blocks in a tick");
+		// The player stops while their hitbox still overlaps the platform, which ends half a block past its center row.
+		double halfWidth = context.computeOnClient(client -> client.player.getBbWidth() / 2.0);
+		check(moved < PLATFORM_RADIUS + 0.5 + halfWidth && context.computeOnClient(client -> client.player.onGround()),
+				"sneak on the ground should stop the player at the platform's edge, moved " + moved + " blocks");
+		context.getInput().releaseKey(options -> options.keyShift);
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(PLATFORM_RADIUS + 1);
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.getInput().holdKey(options -> options.keyShift);
+		context.waitFor(client -> client.player.onGround() && client.player.getY() < ground.getY() + 0.5);
+		context.waitTick();
+		checkStanding(context, "on the ground while sneaking during Free Flight");
+		context.getInput().releaseKey(options -> options.keyShift);
+		server.runCommand(fill(ground.offset(-PLATFORM_RADIUS, 0, -PLATFORM_RADIUS),
+				ground.offset(PLATFORM_RADIUS, 0, PLATFORM_RADIUS), "air"));
+
+		checkFreeFlightSpeeds(context, horizontal, vertical, "at the default speeds");
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(2);
+		context.getInput().releaseKey(options -> options.keyJump);
+		checkHovers(context, "during Free Flight");
+		configure(context, config -> config.setOptions(config.options()
+				.withSpeed(Speed.FREE_FLIGHT_HORIZONTAL, 22.0).withSpeed(Speed.FREE_FLIGHT_VERTICAL, 15.0)));
+		checkFreeFlightSpeeds(context, Speed.perTick(22.0), Speed.perTick(15.0), "at 22 and 15 blocks/s");
+		configure(context, config -> config.setOptions(ModuleOptions.DEFAULTS));
+
+		checkFreeFlightInWater(context, server, horizontal);
+
+		server.runCommand("item replace entity @a armor.chest with minecraft:elytra");
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(10);
+		context.getInput().releaseKey(options -> options.keyJump);
+		// Jump must be seen released for a tick, or the next press would not count as one.
+		context.waitTick();
+		tapJump(context);
+		check(!context.computeOnClient(client -> client.player.isFallFlying()),
+				"jump should not open the elytra during Free Flight");
+
+		context.getInput().pressKey(freeFlightKey);
+		context.waitTick();
+		check(!isEnabled(context, FREE_FLIGHT), "the Free Flight key should turn it off");
+		double before = y(context);
+		context.waitTicks(5);
+		double fell = before - y(context);
+		LOGGER.info("Fell {} blocks in 5 ticks after turning Free Flight off mid-air", "%.2f".formatted(fell));
+		check(fell > 0.5, "turning Free Flight off mid-air should let the player fall, fell " + fell + " blocks");
+		// Without Free Flight, jump does open the elytra, so the check above means something.
+		tapJump(context);
+		check(context.computeOnClient(client -> client.player.isFallFlying()),
+				"jump should open the elytra while falling without Free Flight");
+		waitForGround(context);
+		server.runCommand("item replace entity @a armor.chest with minecraft:air");
+
+		context.getInput().pressKey(freeFlightKey);
+		context.waitTick();
+		context.getInput().pressKey(creativeFlightKey);
+		context.waitTick();
+		check(isEnabled(context, CREATIVE_FLIGHT) && !isEnabled(context, FREE_FLIGHT),
+				"turning Creative Flight on should turn Free Flight off");
+	}
+
+	/**
+	 * Rises, moves forward, and sinks during Free Flight and checks that every tick covers exactly the set distance.
+	 * Ends higher than it started.
+	 */
+	private static void checkFreeFlightSpeeds(final ClientGameTestContext context, final double horizontal,
+			final double vertical, final String situation) {
+		double startY = y(context);
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTicks(FREE_FLIGHT_TICKS);
+		context.getInput().releaseKey(options -> options.keyJump);
+		double rose = (y(context) - startY) / FREE_FLIGHT_TICKS;
+
+		double[] start = horizontalPosition(context);
+		double levelY = y(context);
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(FREE_FLIGHT_TICKS);
+		context.getInput().releaseKey(options -> options.keyUp);
+		double[] end = horizontalPosition(context);
+		double moved = Math.hypot(end[0] - start[0], end[1] - start[1]) / FREE_FLIGHT_TICKS;
+		double drift = Math.abs(y(context) - levelY);
+
+		// Sinking only half as long stays clear of the ground.
+		double topY = y(context);
+		context.getInput().holdKey(options -> options.keyShift);
+		context.waitTicks(FREE_FLIGHT_TICKS / 2);
+		context.getInput().releaseKey(options -> options.keyShift);
+		double sank = (topY - y(context)) / (FREE_FLIGHT_TICKS / 2);
+
+		LOGGER.info("Free Flight {}: rose {}, moved {}, sank {} blocks/tick (expected {} and {})", situation,
+				"%.4f".formatted(rose), "%.4f".formatted(moved), "%.4f".formatted(sank), "%.4f".formatted(vertical),
+				"%.4f".formatted(horizontal));
+		check(Math.abs(rose - vertical) < SPEED_TOLERANCE && Math.abs(sank - vertical) < SPEED_TOLERANCE,
+				"Free Flight should rise and sink " + vertical + " blocks/tick " + situation + ", got " + rose + " and "
+						+ sank);
+		check(Math.abs(moved - horizontal) < SPEED_TOLERANCE && drift < SPEED_TOLERANCE,
+				"Free Flight should move " + horizontal + " blocks/tick level " + situation + ", got " + moved
+						+ " and drifted " + drift + " blocks");
+	}
+
+	/**
+	 * Fills a glass pool around the hovering player and checks that Free Flight ignores the water: the player hovers,
+	 * moves at the set speed, and does not swim while sprinting. The glass keeps the water from flowing out.
+	 */
+	private static void checkFreeFlightInWater(final ClientGameTestContext context, final TestServerContext server,
+			final double horizontal) {
+		BlockPos center = context.computeOnClient(client -> client.player.blockPosition());
+		BlockPos from = center.offset(-POOL_RADIUS, -2, -POOL_RADIUS);
+		BlockPos to = center.offset(POOL_RADIUS, 3, POOL_RADIUS);
+		server.runCommand(fill(from.offset(-1, -1, -1), to.offset(1, 1, 1), "glass hollow"));
+		server.runCommand(fill(from, to, "water"));
+		context.waitFor(client -> client.player.isInWater() && client.player.isUnderWater());
+		checkHovers(context, "in water during Free Flight");
+
+		double[] start = horizontalPosition(context);
+		context.getInput().holdKey(options -> options.keySprint);
+		context.getInput().holdKey(options -> options.keyUp);
+		for (int tick = 0; tick < POOL_RADIUS; tick++) {
+			context.waitTick();
+			check(!context.computeOnClient(client -> swimmingAfterTick),
+					"sprinting in water should not swim during Free Flight");
+		}
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.getInput().releaseKey(options -> options.keySprint);
+		double[] end = horizontalPosition(context);
+		double moved = Math.hypot(end[0] - start[0], end[1] - start[1]) / POOL_RADIUS;
+		LOGGER.info("Free Flight in water moved {} blocks/tick (expected {})", "%.4f".formatted(moved),
+				"%.4f".formatted(horizontal));
+		check(Math.abs(moved - horizontal) < SPEED_TOLERANCE, "water should not slow Free Flight, moved " + moved
+				+ " blocks/tick");
+		checkStanding(context, "in water during Free Flight");
+		server.runCommand(fill(from.offset(-1, -1, -1), to.offset(1, 1, 1), "air"));
+	}
+
+	/** Holds jump for one tick, which the game sees as held, unlike a press and release within one tick. */
+	private static void tapJump(final ClientGameTestContext context) {
+		context.getInput().holdKey(options -> options.keyJump);
+		context.waitTick();
+		context.getInput().releaseKey(options -> options.keyJump);
+	}
+
+	/** Checks that the player stays at the same height without input. */
+	private static void checkHovers(final ClientGameTestContext context, final String situation) {
+		double before = y(context);
+		context.waitTicks(HOVER_TICKS);
+		double drift = Math.abs(y(context) - before);
+		LOGGER.info("Height changed by {} in {} ticks without input {}", "%.4f".formatted(drift), HOVER_TICKS, situation);
+		check(drift < SPEED_TOLERANCE, "the player should hover " + situation + ", but moved " + drift + " blocks");
+	}
+
+	/** Checks that the local player neither crouches nor takes the crouching pose; see {@link #poseAfterTick}. */
+	private static void checkStanding(final ClientGameTestContext context, final String situation) {
+		Pose pose = context.computeOnClient(client -> poseAfterTick);
+		boolean crouching = context.computeOnClient(client -> client.player.isCrouching());
+		check(!crouching && pose == Pose.STANDING, "the player should stand " + situation + ", but the pose is " + pose
+				+ " and crouching is " + crouching);
+	}
+
+	private static String fill(final BlockPos from, final BlockPos to, final String block) {
+		return String.format(Locale.ROOT, "fill %d %d %d %d %d %d minecraft:%s", from.getX(), from.getY(), from.getZ(),
+				to.getX(), to.getY(), to.getZ(), block);
 	}
 
 	/**

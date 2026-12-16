@@ -2,10 +2,12 @@ package com.urntt.flight.gametest;
 
 import static com.urntt.flight.gametest.GameTestSupport.LOGGER;
 import static com.urntt.flight.gametest.GameTestSupport.MAX_FLOATING_TICKS;
+import static com.urntt.flight.gametest.GameTestSupport.MAX_JUMP_HEIGHT;
 import static com.urntt.flight.gametest.GameTestSupport.bindKey;
 import static com.urntt.flight.gametest.GameTestSupport.check;
 import static com.urntt.flight.gametest.GameTestSupport.checkCannotFly;
 import static com.urntt.flight.gametest.GameTestSupport.checkTakesOff;
+import static com.urntt.flight.gametest.GameTestSupport.climb;
 import static com.urntt.flight.gametest.GameTestSupport.configure;
 import static com.urntt.flight.gametest.GameTestSupport.descendToGround;
 import static com.urntt.flight.gametest.GameTestSupport.doubleTapJump;
@@ -17,6 +19,7 @@ import static com.urntt.flight.gametest.GameTestSupport.setGameMode;
 import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
 import static com.urntt.flight.gametest.GameTestSupport.waitForGround;
 import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
+import static com.urntt.flight.config.Module.FREE_FLIGHT;
 
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.Scene;
@@ -24,6 +27,7 @@ import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.MultiplayerMode;
 import java.util.List;
+import java.util.Locale;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
@@ -86,10 +90,33 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 			check(!isFlying(context), "the flight should end once the multiplayer mode rules out the server");
 			waitForGround(context);
 			checkCannotFly(context, "on a blacklisted server");
+			// The multiplayer mode rules out every module, not just Creative Flight.
+			configure(context, config -> config.setEnabled(FREE_FLIGHT, true));
+			double gain = climb(context, "with Free Flight on a blacklisted server");
+			check(gain <= MAX_JUMP_HEIGHT, "Free Flight should not lift the player on a blacklisted server, rose "
+					+ gain + " blocks");
+			waitForGround(context);
+			configure(context, config -> config.setEnabled(CREATIVE_FLIGHT, true));
 			checkOneConfigMode(context, toggleKey);
 
 			configure(context, config -> config.setMultiplayerMode(MultiplayerMode.WHITELIST));
-			checkKickedForFloating(context);
+			checkKickedForFloating(context, () -> {
+				doubleTapJump(context);
+				check(isFlying(context), "double-tapping jump should start flight on a whitelisted server");
+			}, "Creative Flight");
+
+			// Free Flight floats too, so the server kicks for it as well. The player rejoins where the kick left them, in
+			// the air.
+			configure(context, config -> config.setEnabled(FREE_FLIGHT, true));
+			server.connect().waitForChunksRender();
+			checkKickedForFloating(context, () -> {
+				context.getInput().holdKey(options -> options.keyJump);
+				context.waitTicks(4);
+				context.getInput().releaseKey(options -> options.keyJump);
+				check(!context.computeOnClient(client -> client.player.onGround()),
+						"Free Flight should lift the player on a whitelisted server");
+			}, "Free Flight");
+			configure(context, config -> config.setEnabled(CREATIVE_FLIGHT, true));
 		}
 
 		configure(context, config -> {
@@ -123,20 +150,20 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * Hovers on a server that does not allow flight and checks that the server kicks the player, as it would any
-	 * client that floats too long.
+	 * Takes off with {@code takeOff}, hovers on a server that does not allow flight, and checks that the server kicks
+	 * the player, as it would any client that floats too long.
 	 */
-	private static void checkKickedForFloating(final ClientGameTestContext context) {
-		doubleTapJump(context);
-		check(isFlying(context), "double-tapping jump should start flight on a whitelisted server");
+	private static void checkKickedForFloating(final ClientGameTestContext context, final Runnable takeOff,
+			final String module) {
+		takeOff.run();
 		int ticks = context.waitFor(client -> client.level == null, MAX_FLOATING_TICKS + KICK_GRACE_TICKS);
 		context.waitForScreen(DisconnectedScreen.class);
 		String expectedReason = context.computeOnClient(
 				client -> Component.translatable("multiplayer.disconnect.flying").getString());
 		String shown = context.computeOnClient(client -> client.gui.screen().getNarrationMessage().getString());
-		LOGGER.info("Disconnected {} ticks after taking off: {}", ticks, shown);
+		LOGGER.info("Disconnected {} ticks after taking off with {}: {}", ticks, module, shown);
 		check(shown.contains(expectedReason), "expected to be kicked with '" + expectedReason + "', got '" + shown + "'");
-		context.takeScreenshot("flight-kicked-for-floating");
+		context.takeScreenshot("flight-kicked-for-floating-" + module.toLowerCase(Locale.ROOT).replace(' ', '-'));
 		context.setScreen(() -> null);
 	}
 }

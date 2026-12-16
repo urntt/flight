@@ -9,7 +9,14 @@ import net.minecraft.network.chat.Component;
  */
 public enum Speed {
 	/** Creative Flight's horizontal and vertical speed, as a multiple of vanilla flight. */
-	CREATIVE_FLIGHT(Module.CREATIVE_FLIGHT, SettingKeys.CREATIVE_FLIGHT_SPEED, Unit.MULTIPLE, 1.0);
+	CREATIVE_FLIGHT(Module.CREATIVE_FLIGHT, SettingKeys.CREATIVE_FLIGHT_SPEED, Unit.MULTIPLE, 1.0),
+	/**
+	 * Free Flight's horizontal speed. It is set directly, so it has no vanilla speed to scale; its default is about
+	 * that of vanilla Creative flight without sprinting, 10.9 blocks per second.
+	 */
+	FREE_FLIGHT_HORIZONTAL(Module.FREE_FLIGHT, SettingKeys.FREE_FLIGHT_HORIZONTAL_SPEED, Unit.BLOCKS_PER_SECOND, 11.0),
+	/** Free Flight's speed up and down; its default is that of vanilla Creative flight, 7.5 blocks per second. */
+	FREE_FLIGHT_VERTICAL(Module.FREE_FLIGHT, SettingKeys.FREE_FLIGHT_VERTICAL_SPEED, Unit.BLOCKS_PER_SECOND, 7.5);
 
 	/** The largest multiple of a vanilla speed, as in OneConfig's annotations. */
 	public static final float MAX_MULTIPLE = 4.0F;
@@ -19,6 +26,7 @@ public enum Speed {
 	public static final float PRECISION = 0.1F;
 	/** Steps per unit, the inverse of {@link #PRECISION}, which rounds without floating-point residue. */
 	private static final int STEPS_PER_UNIT = 10;
+	private static final double TICKS_PER_SECOND = 20.0;
 
 	private final Module module;
 	private final String key;
@@ -67,6 +75,11 @@ public enum Speed {
 	/** The value as a whole number of {@link #PRECISION} steps, clamped to the range. */
 	public int toSteps(final double value) {
 		return Double.isNaN(value) ? 0 : (int) Math.clamp(Math.round(value * STEPS_PER_UNIT), 0, this.maxSteps());
+	}
+
+	/** The value in blocks per tick, for an absolute speed. */
+	public static double perTick(final double blocksPerSecond) {
+		return blocksPerSecond / TICKS_PER_SECOND;
 	}
 
 	public double fromSteps(final int steps) {
