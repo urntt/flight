@@ -3,7 +3,7 @@
 	"id": "flight",
 	"version": "${version}",
 	"name": "flight",
-	"description": "Lets the local player fly like in Creative mode in every game mode.",
+	"description": "Lets the local player fly in every game mode: Creative flight, free flight, a jetpack, and flying vehicles.",
 	"authors": [
 		"urntt"
 	],

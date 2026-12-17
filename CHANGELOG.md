@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The flight ability is now called **Creative Flight**, and its key binding **Toggle Creative Flight**. The key binding keeps its binding.
 - The configuration file keeps each module's settings in an object of its own. Files from earlier versions are converted when the game starts, keeping their settings.
 - In OneConfig mode, the toggle on the mod's card is now a master toggle, still off by default: while it is off, every module is off, the toggle keys change nothing and say so, and the mod's OneConfig page is greyed out. The page holds each module's toggle and its options, with Creative Flight on by default, so turning the card on works as before. The toggle keys and the scroll wheel change the settings on the page, and turning one of Free Flight, Creative Flight, and the Jetpack on there turns the others off. The configuration screen shows the master toggle greyed out, and **Open in OneConfig** opens the mod's page again.
+- The mod's description now names its four modules, and the description of the **Disabled** configuration mode covers every module and the scroll wheel.
 
 ## [1.1.1+26.4] - 2026-12-13
 

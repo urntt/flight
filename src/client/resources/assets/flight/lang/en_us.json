@@ -15,7 +15,7 @@
 	"options.flight.title": "flight Settings",
 	"options.flight.mode": "Mode",
 	"options.flight.mode.disabled": "Disabled",
-	"options.flight.mode.disabled.description": "You can never take off in every game mode, and the toggle key changes nothing.",
+	"options.flight.mode.disabled.description": "Every module is off, and the toggle keys and the scroll wheel change nothing.",
 	"options.flight.mode.custom": "Custom",
 	"options.flight.mode.custom.description": "The settings below apply.",
 	"options.flight.mode.oneconfig": "OneConfig",
@@ -73,5 +73,5 @@
 	"options.flight.servers.remove": "Remove",
 	"options.flight.servers.hint": "Address, e.g. mc.example.com",
 	"options.flight.servers.address": "Server address",
-	"modmenu.descriptionTranslation.flight": "Lets the local player fly like in Creative mode in every game mode."
+	"modmenu.descriptionTranslation.flight": "Lets the local player fly in every game mode: Creative flight, free flight, a jetpack, and flying vehicles."
 }

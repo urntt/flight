@@ -15,7 +15,7 @@
 	"options.flight.title": "flight 设置",
 	"options.flight.mode": "模式",
 	"options.flight.mode.disabled": "禁用",
-	"options.flight.mode.disabled.description": "始终不能在任意游戏模式下起飞，切换快捷键也不会改变任何设置。",
+	"options.flight.mode.disabled.description": "所有模块都不生效，切换快捷键和滚轮调速也不会改变任何设置。",
 	"options.flight.mode.custom": "自定义",
 	"options.flight.mode.custom.description": "使用下面的设置。",
 	"options.flight.mode.oneconfig": "OneConfig",
@@ -73,5 +73,5 @@
 	"options.flight.servers.remove": "删除",
 	"options.flight.servers.hint": "地址，例如 mc.example.com",
 	"options.flight.servers.address": "服务器地址",
-	"modmenu.descriptionTranslation.flight": "让本地玩家在任意游戏模式下都能像创造模式一样飞行。"
+	"modmenu.descriptionTranslation.flight": "让本地玩家在任意游戏模式下飞行：创造模式飞行、自由飞行、喷气背包和载具飞行。"
 }
