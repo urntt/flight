@@ -22,9 +22,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The configuration screen, built from vanilla widgets. The mode button comes first, then a section for each module
- * with its toggle and options, then the reset and multiplayer rules. The settings can only be edited in custom mode; otherwise they are greyed out
- * and show the values that currently apply. OneConfig mode has no defaults, reset rules, or multiplayer rules, so
- * their widgets are left out there.
+ * with its toggle and options, then the reset and multiplayer rules. The settings can only be edited in custom mode;
+ * otherwise they are greyed out and show the values that currently apply. OneConfig mode adds the master toggle on the
+ * mod's OneConfig card and a button that opens the mod's OneConfig page, and has no defaults, reset rules, or
+ * multiplayer rules, so their widgets are left out there.
  */
 public final class FlightConfigScreen extends OptionsSubScreen {
 	private static final Component MULTIPLAYER_WARNING = Component.translatable(SettingKeys.MULTIPLAYER_WARNING);
@@ -50,8 +51,12 @@ public final class FlightConfigScreen extends OptionsSubScreen {
 
 		this.list.addBig(this.createModeButton(mode));
 		if (mode == ConfigMode.ONECONFIG) {
-			this.list.addBig(Button.builder(Component.translatable(SettingKeys.OPEN_ONECONFIG),
-					button -> OneConfigBridge.openOneConfig()).build());
+			// The master toggle sits on the mod's card in OneConfig, so it is only shown here.
+			this.list.addSmall(List.of(
+					toggle(SettingKeys.ONECONFIG_TOGGLE, shown.masterEnabled(), false, enabled -> {
+					}),
+					Button.builder(Component.translatable(SettingKeys.OPEN_ONECONFIG),
+							button -> OneConfigBridge.openOneConfig()).build()));
 		}
 
 		SceneRules rules = shown.sceneRules();

@@ -75,6 +75,13 @@ dependencies {
 			transitive = false
 		}
 	}
+	// The client game tests switch OneConfig's settings as a player does on its screens, through its API, and only
+	// while it is installed.
+	["config", "ui"].each { module ->
+		gametestCompileOnly("org.polyfrost.oneconfig:${module}:${project.oneconfig_version}") {
+			transitive = false
+		}
+	}
 
 	// With -PoneConfigRuntime=true, the development client and the client game tests run with OneConfig installed.
 	if (providers.gradleProperty("oneConfigRuntime").map { it.toBoolean() }.getOrElse(false)) {

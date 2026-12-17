@@ -274,19 +274,31 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * Settings without scene rules, as OneConfig's are, start with the feature off. Once it is on, every scene allows
-	 * it, and joining a world resets nothing.
+	 * Settings without scene rules, as OneConfig's are, start with the master toggle off and Creative Flight on, so
+	 * nothing is active and the toggle keys and the scroll wheel change nothing. Once the master toggle is on, every
+	 * scene allows the modules, and joining a world resets nothing.
 	 */
 	private static void checkWithoutSceneRules() {
 		check(FlightValues.ONECONFIG_DEFAULTS.sceneRules() == null, "OneConfig's settings should have no scene rules");
 		SettingsWithoutSceneRules settings = new SettingsWithoutSceneRules();
-		check(!settings.toggles().isEnabled(CREATIVE_FLIGHT), "OneConfig's toggle should be off by default");
+		check(!settings.masterEnabled() && settings.toggles().equals(ModuleToggles.of(CREATIVE_FLIGHT)),
+				"OneConfig's master toggle should be off and only Creative Flight on by default, got "
+						+ FlightValues.copyOf(settings));
 		FlightController controller = new FlightController(() -> settings, () -> Optional.of(settings));
 		controller.onJoin(SERVER_A);
 		check(controller.isAllowed() && !controller.isActive(CREATIVE_FLIGHT),
-				"without scene rules, a server should be allowed while the feature stays off");
-		check(controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.ENABLED,
-				"the toggle should work on any server without scene rules");
+				"without scene rules, a server should be allowed while the master toggle keeps Creative Flight off");
+		check(controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.MASTER_OFF
+						&& settings.toggles().isEnabled(CREATIVE_FLIGHT),
+				"the toggle key should change nothing while the master toggle is off");
+		check(controller.scroll(CREATIVE_FLIGHT, 1).isEmpty() && settings.options().equals(ModuleOptions.DEFAULTS),
+				"the scroll wheel should change nothing while the master toggle is off");
+
+		settings.masterEnabled = true;
+		check(controller.isActive(CREATIVE_FLIGHT), "Creative Flight should be active once the master toggle is on");
+		check(controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.DISABLED
+						&& controller.toggle(CREATIVE_FLIGHT) == FlightController.ToggleResult.ENABLED,
+				"the toggle key should work on any server without scene rules");
 		controller.onDisconnect();
 
 		for (Scene scene : List.of(Scene.SINGLEPLAYER, SERVER_A, SERVER_B, UNKNOWN_SERVER)) {
@@ -561,7 +573,13 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 
 	/** Editable settings without scene rules, standing in for OneConfig's, which only exist while it is installed. */
 	private static final class SettingsWithoutSceneRules implements EditableSettings {
+		private boolean masterEnabled = FlightValues.ONECONFIG_DEFAULTS.masterEnabled();
 		private ModuleToggles toggles = FlightValues.ONECONFIG_DEFAULTS.toggles();
+
+		@Override
+		public boolean masterEnabled() {
+			return this.masterEnabled;
+		}
 		private ModuleOptions options = FlightValues.ONECONFIG_DEFAULTS.options();
 
 		@Override

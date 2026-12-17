@@ -11,6 +11,7 @@ import static com.urntt.flight.gametest.GameTestSupport.descendToGround;
 import static com.urntt.flight.gametest.GameTestSupport.isEnabled;
 import static com.urntt.flight.gametest.GameTestSupport.isFlying;
 import static com.urntt.flight.gametest.GameTestSupport.isOneConfigEnabled;
+import static com.urntt.flight.gametest.GameTestSupport.isOneConfigMasterEnabled;
 import static com.urntt.flight.gametest.GameTestSupport.loadSavedConfig;
 import static com.urntt.flight.gametest.GameTestSupport.screenshotActionBar;
 import static com.urntt.flight.gametest.GameTestSupport.setGameMode;
@@ -197,7 +198,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			checkJetpack(context, server, jetpackKey, toggleKey);
 			checkEntityFlight(context, server, entityFlightKey, speedKey);
 			checkSpeedScroll(context, speedKey, freeFlightKey, toggleKey);
-			checkKeysInOtherModes(context, toggleKey);
+			checkKeysInOtherModes(context, toggleKey, speedKey);
 			checkSettingsKeyAndGameRules(context, openSettingsKey);
 
 			// Leave this world disabled to check the reset on world exit below, and that joining the next world with
@@ -958,12 +959,11 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 
 	/**
 	 * In disabled mode the toggle key changes nothing and says so, the player cannot take off, and a flight that only
-	 * the mod allowed ends. In OneConfig mode, when OneConfig is installed, the toggle key changes OneConfig's setting
-	 * and leaves the custom one alone, OneConfig's setting decides whether the player can take off, and OneConfig's
-	 * file and the mod's card in its mod list follow the change. Expects the custom setting to be on and the player to
-	 * be on the ground in Survival mode.
+	 * the mod allowed ends. Then checks OneConfig mode, when OneConfig is installed. Expects the custom setting to be
+	 * on and the player to be on the ground in Survival mode.
 	 */
-	private static void checkKeysInOtherModes(final ClientGameTestContext context, final KeyMapping toggleKey) {
+	private static void checkKeysInOtherModes(final ClientGameTestContext context, final KeyMapping toggleKey,
+			final KeyMapping speedKey) {
 		checkTakesOff(context, "in Survival mode before switching to disabled mode");
 		configure(context, config -> config.setMode(ConfigMode.DISABLED));
 		context.waitTick();
@@ -975,60 +975,126 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		screenshotActionBar(context, "flight-toggle-unavailable");
 		checkCannotFly(context, "in Survival mode in disabled mode");
 		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
+		checkOneConfigMode(context, toggleKey, speedKey);
+	}
 
+	/**
+	 * In OneConfig mode, when OneConfig is installed, the master toggle on the mod's card decides whether the modules
+	 * are active: while it is off, the player cannot take off, the toggle key changes nothing, and the mod's page is
+	 * greyed out. Once it is on, Creative Flight, on by default, lets the player take off; the scroll wheel and the
+	 * toggle key change the settings on the mod's OneConfig page and leave the custom ones alone; OneConfig's file and
+	 * the card follow the changes; and turning an exclusive module on on the page turns the others off. Expects the
+	 * custom Creative Flight to be on and the player to be on the ground in Survival mode.
+	 */
+	private static void checkOneConfigMode(final ClientGameTestContext context, final KeyMapping toggleKey,
+			final KeyMapping speedKey) {
 		if (!OneConfigBridge.isAvailable()) {
-			LOGGER.info("OneConfig is not installed, so the toggle key in OneConfig mode is not checked");
+			LOGGER.info("OneConfig is not installed, so OneConfig mode is not checked");
 			return;
 		}
 		configure(context, config -> config.setMode(ConfigMode.ONECONFIG));
-		check(!isOneConfigEnabled(context), "OneConfig's toggle should be off by default");
-		checkCannotFly(context, "in Survival mode in OneConfig mode with OneConfig's toggle off");
+		check(!isOneConfigMasterEnabled(context), "OneConfig's master toggle should be off by default");
+		check(isOneConfigEnabled(context, CREATIVE_FLIGHT), "Creative Flight should be on by default on OneConfig's page");
+		checkCannotFly(context, "in Survival mode in OneConfig mode with the master toggle off");
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
-		check(isOneConfigEnabled(context), "in OneConfig mode the toggle key should change OneConfig's setting");
-		check(isEnabled(context, CREATIVE_FLIGHT), "in OneConfig mode the toggle key should leave the custom setting alone");
-		// Before anything opens OneConfig's screen: closing it saves, which would hide a change that was never saved.
-		checkOneConfigFile(context, true);
-		screenshotActionBar(context, "flight-toggled-in-oneconfig");
-		checkTakesOff(context, "in Survival mode in OneConfig mode with OneConfig's toggle on");
-		descendToGround(context);
-		Path cardOn = screenshotOneConfigModList(context, "flight-oneconfig-card-on");
-		context.getInput().pressKey(toggleKey);
-		context.waitTick();
-		check(!isOneConfigEnabled(context), "in OneConfig mode the toggle key should turn OneConfig's setting off again");
-		Path cardOff = screenshotOneConfigModList(context, "flight-oneconfig-card-off");
+		check(isOneConfigEnabled(context, CREATIVE_FLIGHT),
+				"with OneConfig's master toggle off, the toggle key should change nothing");
+		screenshotActionBar(context, "flight-toggle-master-off");
+		Path cardOff = screenshotOneConfig(context, OneConfigTestSupport::openModList, "flight-oneconfig-card-off");
+		screenshotOneConfig(context, OneConfigBridge::openOneConfig, "flight-oneconfig-page-off");
+
+		context.runOnClient(client -> OneConfigTestSupport.setMasterEnabled(true));
+		Path cardOn = screenshotOneConfig(context, OneConfigTestSupport::openModList, "flight-oneconfig-card-on");
 		checkCardFollowsToggle(cardOn, cardOff);
+		screenshotOneConfig(context, OneConfigBridge::openOneConfig, "flight-oneconfig-page-on");
+		checkTakesOff(context, "in Survival mode in OneConfig mode with the master toggle on");
+
+		// Before anything opens OneConfig's screen again: closing it saves, which would hide a change that was never
+		// saved.
+		Speed speed = Speed.CREATIVE_FLIGHT;
+		double scrolled = speed.scrolled(speed.defaultValue(), 1);
+		context.getInput().holdKey(speedKey);
+		context.getInput().scroll(1.0);
+		context.waitTick();
+		context.getInput().releaseKey(speedKey);
+		double applied = context.computeOnClient(client -> FlightClient.controller().options().speed(speed));
+		check(applied == scrolled, "in OneConfig mode scrolling should adjust the speed on OneConfig's page to "
+				+ scrolled + ", got " + applied);
+		checkOneConfigFile(context, OneConfigBridge.speedProperty(speed), scrolled);
+		context.getInput().holdKey(speedKey);
+		context.getInput().scroll(-1.0);
+		context.waitTick();
+		context.getInput().releaseKey(speedKey);
+		checkOneConfigFile(context, OneConfigBridge.speedProperty(speed), speed.defaultValue());
+		descendToGround(context);
+
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(!isOneConfigEnabled(context, CREATIVE_FLIGHT),
+				"in OneConfig mode the toggle key should switch Creative Flight on OneConfig's page");
+		check(isEnabled(context, CREATIVE_FLIGHT), "in OneConfig mode the toggle key should leave the custom setting alone");
+		checkOneConfigFile(context, OneConfigBridge.toggleProperty(CREATIVE_FLIGHT), false);
+		screenshotActionBar(context, "flight-toggled-in-oneconfig");
+		checkCannotFly(context, "in Survival mode in OneConfig mode with Creative Flight off on OneConfig's page");
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(isOneConfigEnabled(context, CREATIVE_FLIGHT),
+				"in OneConfig mode the toggle key should turn Creative Flight on again");
+
+		context.runOnClient(client -> OneConfigTestSupport.setToggle(FREE_FLIGHT, true));
+		check(isOneConfigEnabled(context, FREE_FLIGHT) && !isOneConfigEnabled(context, CREATIVE_FLIGHT),
+				"turning Free Flight on on OneConfig's page should turn Creative Flight off");
+		context.runOnClient(client -> OneConfigTestSupport.setToggle(CREATIVE_FLIGHT, true));
+		check(isOneConfigEnabled(context, CREATIVE_FLIGHT) && !isOneConfigEnabled(context, FREE_FLIGHT),
+				"turning Creative Flight on on OneConfig's page should turn Free Flight off");
+
+		context.runOnClient(client -> OneConfigTestSupport.setMasterEnabled(false));
+		checkCannotFly(context, "in Survival mode in OneConfig mode after turning the master toggle off");
 		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
 	}
 
 	/**
-	 * Waits until OneConfig's file for the mod holds {@code enabled} as the main toggle. OneConfig writes its file
-	 * only when it saves, so this fails if a change was never saved.
+	 * Waits until OneConfig's file for the mod holds {@code expected} under {@code id}. OneConfig writes its file only
+	 * when it saves, so this fails if a change was never saved.
 	 */
-	private static void checkOneConfigFile(final ClientGameTestContext context, final boolean enabled) {
+	private static void checkOneConfigFile(final ClientGameTestContext context, final String id,
+			final Object expected) {
 		Path file = FabricLoader.getInstance().getConfigDir().resolve(OneConfigBridge.CONFIG_FILE_NAME);
 		for (int tick = 0; tick < ONECONFIG_FILE_TIMEOUT_TICKS; tick++) {
-			if (Boolean.valueOf(enabled).equals(readOneConfigToggle(file))) {
-				LOGGER.info("OneConfig's file holds {} = {}", OneConfigBridge.ENABLED_PROPERTY, enabled);
+			if (holds(readOneConfigValue(file, id), expected)) {
+				LOGGER.info("OneConfig's file holds {} = {}", id, expected);
 				return;
 			}
 			context.waitTick();
 		}
-		throw new AssertionError("OneConfig's file " + file + " should hold " + OneConfigBridge.ENABLED_PROPERTY + " = "
-				+ enabled + ", but holds: " + readOrMissing(file));
+		throw new AssertionError("OneConfig's file " + file + " should hold " + id + " = " + expected + ", but holds: "
+				+ readOrMissing(file));
 	}
 
-	/** The main toggle in OneConfig's file, or {@code null} if the file or the value is missing or unreadable. */
-	private static @Nullable Boolean readOneConfigToggle(final Path file) {
+	/** A value in OneConfig's file, or {@code null} if the file or the value is missing or unreadable. */
+	private static @Nullable JsonElement readOneConfigValue(final Path file, final String id) {
 		try {
-			JsonElement value = JsonParser.parseString(Files.readString(file)).getAsJsonObject()
-					.get(OneConfigBridge.ENABLED_PROPERTY);
-			return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()
-					? value.getAsBoolean()
-					: null;
+			return JsonParser.parseString(Files.readString(file)).getAsJsonObject().get(id);
 		} catch (IOException | RuntimeException e) {
 			return null;
 		}
+	}
+
+	/**
+	 * Whether {@code value} is {@code expected}: the same boolean, or a number within float precision, as OneConfig
+	 * stores the speeds as floats.
+	 */
+	private static boolean holds(final @Nullable JsonElement value, final Object expected) {
+		if (value == null || !value.isJsonPrimitive()) {
+			return false;
+		}
+		return switch (expected) {
+			case Boolean bool -> value.getAsJsonPrimitive().isBoolean() && value.getAsBoolean() == bool;
+			case Double number -> value.getAsJsonPrimitive().isNumber()
+					&& Math.abs(value.getAsDouble() - number) < 1.0e-6;
+			default -> throw new IllegalArgumentException("unexpected value " + expected);
+		};
 	}
 
 	private static String readOrMissing(final Path file) {
@@ -1039,12 +1105,10 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		}
 	}
 
-	/**
-	 * Opens OneConfig's mod list the way the settings screen's "Open in OneConfig" button does, takes a screenshot
-	 * with the cursor in a corner, and closes it again.
-	 */
-	private static Path screenshotOneConfigModList(final ClientGameTestContext context, final String name) {
-		context.runOnClient(client -> OneConfigBridge.openOneConfig());
+	/** Opens a OneConfig screen with {@code open}, takes a screenshot with the cursor in a corner, and closes it. */
+	private static Path screenshotOneConfig(final ClientGameTestContext context, final Runnable open,
+			final String name) {
+		context.runOnClient(client -> open.run());
 		context.waitFor(client -> client.gui.screen() != null);
 		context.waitTicks(ONECONFIG_SCREEN_TICKS);
 		context.getInput().setCursorPos(0, 0);

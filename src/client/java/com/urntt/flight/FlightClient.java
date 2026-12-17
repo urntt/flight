@@ -24,6 +24,8 @@ public final class FlightClient implements ClientModInitializer {
 	public static final Component BLOCKED_MESSAGE = Component.translatable("message.flight.blocked");
 	/** Action bar message shown when a toggle key is pressed while disabled mode is selected. */
 	public static final Component UNAVAILABLE_MESSAGE = Component.translatable("message.flight.unavailable");
+	/** Action bar message shown when a toggle key is pressed while the master toggle on the OneConfig card is off. */
+	public static final Component MASTER_OFF_MESSAGE = Component.translatable("message.flight.master_off");
 
 	private static FlightConfig config;
 	private static FlightController controller;
@@ -78,6 +80,7 @@ public final class FlightClient implements ClientModInitializer {
 			case DISABLED -> CommonComponents.optionStatus(module.displayName(), false);
 			case BLOCKED -> BLOCKED_MESSAGE;
 			case UNAVAILABLE -> UNAVAILABLE_MESSAGE;
+			case MASTER_OFF -> MASTER_OFF_MESSAGE;
 		};
 		if (client.player != null) {
 			client.player.sendOverlayMessage(message);

@@ -11,6 +11,8 @@ public final class SettingKeys {
 	public static final String MODE = PREFIX + "mode";
 	public static final String ONECONFIG_MISSING = PREFIX + "mode.oneconfig.missing";
 	public static final String OPEN_ONECONFIG = PREFIX + "open_oneconfig";
+	/** The master toggle on the mod's OneConfig card, shown greyed out in OneConfig mode. */
+	public static final String ONECONFIG_TOGGLE = PREFIX + "oneconfig_toggle";
 
 	public static final String SECTION_RESET = PREFIX + "section.reset";
 	public static final String SECTION_MULTIPLAYER = PREFIX + "section.multiplayer";

@@ -1,7 +1,5 @@
 package com.urntt.flight.gametest;
 
-import static com.urntt.flight.config.Module.CREATIVE_FLIGHT;
-
 import com.mojang.blaze3d.platform.InputConstants;
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.compat.OneConfigBridge;
@@ -166,10 +164,14 @@ final class GameTestSupport {
 		return context.computeOnClient(client -> FlightClient.config().toggles().isEnabled(module));
 	}
 
-	/** The toggle on the mod's OneConfig card. Only call this while OneConfig is installed. */
-	static boolean isOneConfigEnabled(final ClientGameTestContext context) {
-		return context.computeOnClient(
-				client -> OneConfigBridge.settings().orElseThrow().toggles().isEnabled(CREATIVE_FLIGHT));
+	/** The master toggle on the mod's OneConfig card. Only call this while OneConfig is installed. */
+	static boolean isOneConfigMasterEnabled(final ClientGameTestContext context) {
+		return context.computeOnClient(client -> OneConfigBridge.settings().orElseThrow().masterEnabled());
+	}
+
+	/** Whether {@code module} is on on the mod's OneConfig page. Only call this while OneConfig is installed. */
+	static boolean isOneConfigEnabled(final ClientGameTestContext context, final Module module) {
+		return context.computeOnClient(client -> OneConfigBridge.settings().orElseThrow().toggles().isEnabled(module));
 	}
 
 	static FlightConfig loadSavedConfig() {

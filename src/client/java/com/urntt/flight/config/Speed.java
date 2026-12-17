@@ -122,14 +122,12 @@ public enum Speed {
 
 	/** The value with its unit, for example "150%" or "10.5 blocks/s". */
 	public Component format(final double value) {
-		return this.unit.format(this.formatNumber(value));
+		return this.unit.format(value);
 	}
 
 	/** The value without its unit, for example "150" or "10.5". */
 	public String formatNumber(final double value) {
-		return this.unit == Unit.MULTIPLE
-				? Long.toString(Math.round(value * 100))
-				: String.format(Locale.ROOT, "%.1f", value);
+		return this.unit.formatNumber(value);
 	}
 
 	public enum Unit {
@@ -147,6 +145,18 @@ public enum Speed {
 		/** {@code numbers}, one value or several, with the unit, for example "12.1 / 8.3 blocks/s". */
 		public Component format(final String numbers) {
 			return Component.translatable(this.key, numbers);
+		}
+
+		/** The value with the unit, for example "150%" or "10.5 blocks/s". */
+		public Component format(final double value) {
+			return this.format(this.formatNumber(value));
+		}
+
+		/** The value without the unit, for example "150" or "10.5". */
+		public String formatNumber(final double value) {
+			return this == MULTIPLE
+					? Long.toString(Math.round(value * 100))
+					: String.format(Locale.ROOT, "%.1f", value);
 		}
 	}
 }

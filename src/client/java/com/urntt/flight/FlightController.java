@@ -25,7 +25,9 @@ public final class FlightController {
 		/** The current server is not allowed, so the toggles were left unchanged. */
 		BLOCKED,
 		/** Disabled mode is selected, so nothing was changed. */
-		UNAVAILABLE
+		UNAVAILABLE,
+		/** The master toggle on the mod's OneConfig card is off, so nothing was changed. */
+		MASTER_OFF
 	}
 
 	private final Supplier<FlightSettings> settings;
@@ -51,9 +53,9 @@ public final class FlightController {
 
 	/**
 	 * Called when the player joins a world. On an allowed scene, restores every module's default state for the scene
-	 * if a reset rule applies: always with "reset on world exit", and for the first allowed world since the game started with
-	 * "reset on game exit". Applying the reset on join instead of on exit lets it pick the next scene's default and
-	 * also works after a crash. Disabled mode and settings without scene rules change nothing.
+	 * if a reset rule applies: always with "reset on world exit", and for the first allowed world since the game
+	 * started with "reset on game exit". Applying the reset on join instead of on exit lets it pick the next scene's
+	 * default and also works after a crash. Disabled mode and settings without scene rules change nothing.
 	 */
 	public void onJoin(final Scene scene) {
 		this.scene = scene;
@@ -78,11 +80,12 @@ public final class FlightController {
 	}
 
 	/**
-	 * Returns whether {@code module} applies now: it is on, and the current scene allows it.
+	 * Returns whether {@code module} applies now: the master toggle is on, the module is on, and the current scene
+	 * allows it.
 	 */
 	public boolean isActive(final Module module) {
 		FlightSettings settings = this.settings.get();
-		return settings.toggles().isEnabled(module) && this.isAllowed(settings);
+		return settings.masterEnabled() && settings.toggles().isEnabled(module) && this.isAllowed(settings);
 	}
 
 	/** The modules' options in the settings that apply now. */
@@ -143,13 +146,16 @@ public final class FlightController {
 
 	/**
 	 * Flips and saves the toggle of {@code module} in the settings of the configuration mode. Turning an exclusive
-	 * module on turns the other exclusive modules off. Disabled mode changes nothing, and the toggles stay unchanged on
-	 * a server the multiplayer rules rule out.
+	 * module on turns the other exclusive modules off. Disabled mode and a master toggle that is off change nothing,
+	 * and the toggles stay unchanged on a server the multiplayer rules rule out.
 	 */
 	public ToggleResult toggle(final Module module) {
 		Optional<EditableSettings> editable = this.editable.get();
 		if (editable.isEmpty()) {
 			return ToggleResult.UNAVAILABLE;
+		}
+		if (!editable.get().masterEnabled()) {
+			return ToggleResult.MASTER_OFF;
 		}
 		if (this.scene instanceof Scene.Multiplayer && !this.isAllowed()) {
 			return ToggleResult.BLOCKED;
@@ -162,10 +168,11 @@ public final class FlightController {
 
 	/**
 	 * Adjusts and saves {@code module}'s speeds by {@code notches} notches of the scroll wheel in the settings of the
-	 * configuration mode, and returns the new options; empty in disabled mode, which changes nothing.
+	 * configuration mode, and returns the new options; empty in disabled mode and while the master toggle is off,
+	 * which change nothing.
 	 */
 	public Optional<ModuleOptions> scroll(final Module module, final int notches) {
-		return this.editable.get().map(settings -> {
+		return this.editable.get().filter(FlightSettings::masterEnabled).map(settings -> {
 			ModuleOptions adjusted = settings.options().scrolled(module, notches);
 			settings.setOptions(adjusted);
 			return adjusted;

@@ -14,6 +14,7 @@ import static com.urntt.flight.gametest.GameTestSupport.doubleTapJump;
 import static com.urntt.flight.gametest.GameTestSupport.isEnabled;
 import static com.urntt.flight.gametest.GameTestSupport.isFlying;
 import static com.urntt.flight.gametest.GameTestSupport.isOneConfigEnabled;
+import static com.urntt.flight.gametest.GameTestSupport.isOneConfigMasterEnabled;
 import static com.urntt.flight.gametest.GameTestSupport.screenshotActionBar;
 import static com.urntt.flight.gametest.GameTestSupport.setGameMode;
 import static com.urntt.flight.gametest.GameTestSupport.unbindKey;
@@ -155,9 +156,10 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * OneConfig mode has no multiplayer rules, so once its toggle is on, the player can take off even on a server the
-	 * custom rules rule out. Expects to run on such a server, with the player on the ground. The flight is short and
-	 * ends on the ground, well before the server's floating limit.
+	 * OneConfig mode has no multiplayer rules, so once its master toggle is on, the player can take off even on a
+	 * server the custom rules rule out, and the toggle key works there. While the master toggle is off, the modules are
+	 * off and the toggle key changes nothing. Expects to run on such a server, with the player on the ground. The
+	 * flight is short and ends on the ground, well before the server's floating limit.
 	 */
 	private static void checkOneConfigMode(final ClientGameTestContext context, final KeyMapping toggleKey) {
 		if (!OneConfigBridge.isAvailable()) {
@@ -165,15 +167,26 @@ public final class FlightMultiplayerGameTest implements FabricClientGameTest {
 			return;
 		}
 		configure(context, config -> config.setMode(ConfigMode.ONECONFIG));
-		check(!isOneConfigEnabled(context), "OneConfig's toggle should be off before the server check");
+		check(!isOneConfigMasterEnabled(context) && isOneConfigEnabled(context, CREATIVE_FLIGHT),
+				"OneConfig's master toggle should be off and Creative Flight on before the server check");
+		checkCannotFly(context, "on a server in OneConfig mode with the master toggle off");
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
-		check(isOneConfigEnabled(context), "in OneConfig mode the toggle key should work on any server");
+		check(isOneConfigEnabled(context, CREATIVE_FLIGHT),
+				"with OneConfig's master toggle off, the toggle key should change nothing");
+
+		context.runOnClient(client -> OneConfigTestSupport.setMasterEnabled(true));
 		checkTakesOff(context, "on a server in OneConfig mode");
 		descendToGround(context);
 		context.getInput().pressKey(toggleKey);
 		context.waitTick();
-		check(!isOneConfigEnabled(context), "in OneConfig mode the toggle key should turn OneConfig's setting off again");
+		check(!isOneConfigEnabled(context, CREATIVE_FLIGHT), "in OneConfig mode the toggle key should work on any server");
+		checkCannotFly(context, "on a server in OneConfig mode with Creative Flight off");
+		context.getInput().pressKey(toggleKey);
+		context.waitTick();
+		check(isOneConfigEnabled(context, CREATIVE_FLIGHT),
+				"in OneConfig mode the toggle key should turn Creative Flight on again");
+		context.runOnClient(client -> OneConfigTestSupport.setMasterEnabled(false));
 		configure(context, config -> config.setMode(ConfigMode.CUSTOM));
 	}
 

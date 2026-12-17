@@ -7,6 +7,14 @@ import org.jspecify.annotations.Nullable;
  * constant {@link FlightValues} sets.
  */
 public interface FlightSettings {
+	/**
+	 * Whether the modules may be active at all. Only OneConfig's settings have such a master toggle, the toggle on the
+	 * mod's card; while it is off, every module is off whatever its own toggle says.
+	 */
+	default boolean masterEnabled() {
+		return true;
+	}
+
 	/** Which modules are on, wherever the scene rules allow them. */
 	ModuleToggles toggles();
 

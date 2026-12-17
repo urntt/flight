@@ -2,6 +2,8 @@ package com.urntt.flight.compat;
 
 import com.urntt.flight.FlightClient;
 import com.urntt.flight.config.EditableSettings;
+import com.urntt.flight.config.Module;
+import com.urntt.flight.config.Speed;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -21,8 +23,36 @@ public final class OneConfigBridge {
 	 */
 	public static final String CONFIG_FILE_NAME = FlightClient.MOD_ID + "-oneconfig.json";
 
-	/** The id of the main toggle's property: OneConfig names it after its field, and it is its key in the file. */
+	/*
+	 * The ids of the properties of the OneConfig settings. OneConfig names each property after its field, and uses the
+	 * id as its key in the file, so the fields carry these names and keep them across versions.
+	 */
+
+	/** The master toggle on the mod's card. In 1.x, it only switched Creative Flight. */
 	public static final String ENABLED_PROPERTY = "enabled";
+	public static final String TAKE_OFF_ON_ENABLE_PROPERTY = "takeOffOnEnable";
+
+	/** The id of the property that holds {@code module}'s toggle. */
+	public static String toggleProperty(final Module module) {
+		return switch (module) {
+			case CREATIVE_FLIGHT -> "creativeFlight";
+			case FREE_FLIGHT -> "freeFlight";
+			case JETPACK -> "jetpack";
+			case ENTITY_FLIGHT -> "entityFlight";
+		};
+	}
+
+	/** The id of the property that holds {@code speed}. */
+	public static String speedProperty(final Speed speed) {
+		return switch (speed) {
+			case CREATIVE_FLIGHT -> "creativeFlightSpeed";
+			case FREE_FLIGHT_HORIZONTAL -> "freeFlightHorizontalSpeed";
+			case FREE_FLIGHT_VERTICAL -> "freeFlightVerticalSpeed";
+			case ENTITY_FLIGHT_HORIZONTAL -> "entityFlightHorizontalSpeed";
+			case ENTITY_FLIGHT_VERTICAL -> "entityFlightVerticalSpeed";
+			case ENTITY_FLIGHT_DESCENT -> "entityFlightDescentSpeed";
+		};
+	}
 
 	private static @Nullable Supplier<EditableSettings> settings;
 	private static @Nullable Runnable openOneConfig;
@@ -34,7 +64,7 @@ public final class OneConfigBridge {
 	 * Called by the OneConfig integration once its settings are registered with OneConfig.
 	 *
 	 * @param settings the settings OneConfig holds
-	 * @param openOneConfig opens OneConfig's mod list, where this mod's card holds the main toggle
+	 * @param openOneConfig opens the mod's page in OneConfig
 	 */
 	public static void register(final Supplier<EditableSettings> settings, final Runnable openOneConfig) {
 		OneConfigBridge.settings = settings;
@@ -51,7 +81,7 @@ public final class OneConfigBridge {
 		return settings != null ? Optional.of(settings.get()) : Optional.empty();
 	}
 
-	/** Opens OneConfig's mod list, where this mod's card holds the main toggle, if OneConfig is available. */
+	/** Opens the mod's page in OneConfig, if OneConfig is available. */
 	public static void openOneConfig() {
 		if (openOneConfig != null) {
 			openOneConfig.run();

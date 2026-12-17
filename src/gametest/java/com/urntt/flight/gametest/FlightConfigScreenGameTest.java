@@ -174,8 +174,8 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 	}
 
 	/**
-	 * In OneConfig mode, the screen links to OneConfig's mod list, where the mod's card holds the toggle.
-	 * {@code FlightClientGameTest} checks that the card there follows the toggle.
+	 * In OneConfig mode, the screen links to the mod's OneConfig page, which holds the modules' settings.
+	 * {@code FlightClientGameTest} checks that the page and the master toggle on the mod's card follow the settings.
 	 */
 	private static void checkOpenInOneConfig(final ClientGameTestContext context) {
 		clickWidget(context, widget -> widget instanceof Button && hasKey(widget, SettingKeys.OPEN_ONECONFIG));
@@ -183,7 +183,7 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 		context.waitTicks(20);
 		context.getInput().setCursorPos(0, 0);
 		context.waitTicks(2);
-		context.takeScreenshot("flight-oneconfig-mod-list");
+		context.takeScreenshot("flight-oneconfig-page");
 		String screen = context.computeOnClient(client -> client.gui.screen().getClass().getName());
 		LOGGER.info("Open in OneConfig shows {}", screen);
 		context.setScreen(() -> new FlightConfigScreen(null));
@@ -351,7 +351,8 @@ public final class FlightConfigScreenGameTest implements FabricClientGameTest {
 	 * OneConfig mode has no defaults, reset rules, or multiplayer rules, so their widgets are left out there.
 	 */
 	private static void checkSettingWidgets(final ClientGameTestContext context, final ConfigMode mode) {
-		int expected = MODULE_WIDGETS + (mode == ConfigMode.ONECONFIG ? 0 : SCENE_RULE_WIDGETS);
+		// OneConfig mode shows OneConfig's master toggle in place of the scene rules, which it does not have.
+		int expected = MODULE_WIDGETS + (mode == ConfigMode.ONECONFIG ? 1 : SCENE_RULE_WIDGETS);
 		boolean editable = mode == ConfigMode.CUSTOM;
 		context.runOnClient(client -> {
 			List<AbstractWidget> settings = widgets(client).stream()
