@@ -33,6 +33,18 @@ public record ModuleOptions(boolean takeOffOnEnable, Map<Speed, Double> speeds) 
 		return new ModuleOptions(takeOffOnEnable, this.speeds);
 	}
 
+	/**
+	 * The options after {@code notches} notches of the scroll wheel adjust {@code module}'s speeds, up for positive
+	 * ones; see {@link Speed#scrollSteps()}. Speeds the scroll wheel leaves alone keep their values.
+	 */
+	public ModuleOptions scrolled(final Module module, final int notches) {
+		Map<Speed, Double> next = new EnumMap<>(this.speeds);
+		for (Speed speed : Speed.scrollable(module)) {
+			next.put(speed, speed.scrolled(this.speed(speed), notches));
+		}
+		return new ModuleOptions(this.takeOffOnEnable, next);
+	}
+
 	public ModuleOptions withSpeed(final Speed speed, final double value) {
 		Map<Speed, Double> next = new EnumMap<>(this.speeds);
 		next.put(speed, value);

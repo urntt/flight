@@ -1,5 +1,8 @@
 package com.urntt.flight.config;
 
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -9,21 +12,24 @@ import net.minecraft.network.chat.Component;
  */
 public enum Speed {
 	/** Creative Flight's horizontal and vertical speed, as a multiple of vanilla flight. */
-	CREATIVE_FLIGHT(Module.CREATIVE_FLIGHT, SettingKeys.CREATIVE_FLIGHT_SPEED, Unit.MULTIPLE, 1.0),
+	CREATIVE_FLIGHT(Module.CREATIVE_FLIGHT, SettingKeys.CREATIVE_FLIGHT_SPEED, Unit.MULTIPLE, 1.0, true),
 	/**
 	 * Free Flight's horizontal speed. It is set directly, so it has no vanilla speed to scale; its default is about
 	 * that of vanilla Creative flight without sprinting, 10.9 blocks per second.
 	 */
-	FREE_FLIGHT_HORIZONTAL(Module.FREE_FLIGHT, SettingKeys.FREE_FLIGHT_HORIZONTAL_SPEED, Unit.BLOCKS_PER_SECOND, 11.0),
+	FREE_FLIGHT_HORIZONTAL(Module.FREE_FLIGHT, SettingKeys.FREE_FLIGHT_HORIZONTAL_SPEED, Unit.BLOCKS_PER_SECOND, 11.0,
+			true),
 	/** Free Flight's speed up and down; its default is that of vanilla Creative flight, 7.5 blocks per second. */
-	FREE_FLIGHT_VERTICAL(Module.FREE_FLIGHT, SettingKeys.FREE_FLIGHT_VERTICAL_SPEED, Unit.BLOCKS_PER_SECOND, 7.5),
+	FREE_FLIGHT_VERTICAL(Module.FREE_FLIGHT, SettingKeys.FREE_FLIGHT_VERTICAL_SPEED, Unit.BLOCKS_PER_SECOND, 7.5, true),
 	/** Entity Flight's horizontal speed; vehicles have no common vanilla speed to scale, and boats have none. */
 	ENTITY_FLIGHT_HORIZONTAL(Module.ENTITY_FLIGHT, SettingKeys.ENTITY_FLIGHT_HORIZONTAL_SPEED, Unit.BLOCKS_PER_SECOND,
-			10.0),
+			10.0, true),
 	/** Entity Flight's speed while a vehicle key is held. */
-	ENTITY_FLIGHT_VERTICAL(Module.ENTITY_FLIGHT, SettingKeys.ENTITY_FLIGHT_VERTICAL_SPEED, Unit.BLOCKS_PER_SECOND, 5.0),
-	/** How fast the vehicle sinks while no vehicle key is held; zero hovers. */
-	ENTITY_FLIGHT_DESCENT(Module.ENTITY_FLIGHT, SettingKeys.ENTITY_FLIGHT_DESCENT_SPEED, Unit.BLOCKS_PER_SECOND, 0.0);
+	ENTITY_FLIGHT_VERTICAL(Module.ENTITY_FLIGHT, SettingKeys.ENTITY_FLIGHT_VERTICAL_SPEED, Unit.BLOCKS_PER_SECOND, 5.0,
+			true),
+	/** How fast the vehicle sinks while no vehicle key is held; zero hovers. The scroll wheel leaves it alone. */
+	ENTITY_FLIGHT_DESCENT(Module.ENTITY_FLIGHT, SettingKeys.ENTITY_FLIGHT_DESCENT_SPEED, Unit.BLOCKS_PER_SECOND, 0.0,
+			false);
 
 	/** The largest multiple of a vanilla speed, as in OneConfig's annotations. */
 	public static final float MAX_MULTIPLE = 4.0F;
@@ -39,12 +45,19 @@ public enum Speed {
 	private final String key;
 	private final Unit unit;
 	private final double defaultValue;
+	private final boolean scrolls;
 
-	Speed(final Module module, final String key, final Unit unit, final double defaultValue) {
+	Speed(final Module module, final String key, final Unit unit, final double defaultValue, final boolean scrolls) {
 		this.module = module;
 		this.key = key;
 		this.unit = unit;
 		this.defaultValue = defaultValue;
+		this.scrolls = scrolls;
+	}
+
+	/** The speeds of {@code module} that the scroll wheel adjusts, in declaration order. */
+	public static List<Speed> scrollable(final Module module) {
+		return Arrays.stream(values()).filter(speed -> speed.module == module && speed.scrolls).toList();
 	}
 
 	/** The module the speed belongs to. */
@@ -93,17 +106,47 @@ public enum Speed {
 		return (double) Math.clamp(steps, 0, this.maxSteps()) / STEPS_PER_UNIT;
 	}
 
+	/**
+	 * How many {@link #PRECISION} steps one notch of the scroll wheel changes the speed by: a tenth of the default, as
+	 * in Spectator mode, where a notch changes the default flying speed of 0.05 by 0.005. Whole steps keep scrolling
+	 * up and back down at the same value.
+	 */
+	public int scrollSteps() {
+		return Math.max(1, Math.round(this.toSteps(this.defaultValue) / 10.0F));
+	}
+
+	/** The value after {@code notches} notches of the scroll wheel, up for positive ones, clamped to the range. */
+	public double scrolled(final double value, final int notches) {
+		return this.fromSteps(this.toSteps(value) + notches * this.scrollSteps());
+	}
+
 	/** The value with its unit, for example "150%" or "10.5 blocks/s". */
 	public Component format(final double value) {
+		return this.unit.format(this.formatNumber(value));
+	}
+
+	/** The value without its unit, for example "150" or "10.5". */
+	public String formatNumber(final double value) {
 		return this.unit == Unit.MULTIPLE
-				? Component.translatable(SettingKeys.PERCENT, Math.round(value * 100))
-				: Component.translatable(SettingKeys.BLOCKS_PER_SECOND, "%.1f".formatted(value));
+				? Long.toString(Math.round(value * 100))
+				: String.format(Locale.ROOT, "%.1f", value);
 	}
 
 	public enum Unit {
 		/** A multiple of a vanilla speed, shown as a percentage. */
-		MULTIPLE,
+		MULTIPLE(SettingKeys.PERCENT),
 		/** An absolute speed in blocks per second. */
-		BLOCKS_PER_SECOND
+		BLOCKS_PER_SECOND(SettingKeys.BLOCKS_PER_SECOND);
+
+		private final String key;
+
+		Unit(final String key) {
+			this.key = key;
+		}
+
+		/** {@code numbers}, one value or several, with the unit, for example "12.1 / 8.3 blocks/s". */
+		public Component format(final String numbers) {
+			return Component.translatable(this.key, numbers);
+		}
 	}
 }

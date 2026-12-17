@@ -11,6 +11,7 @@ import com.urntt.flight.FlightController;
 import com.urntt.flight.FreeFlight;
 import com.urntt.flight.Scene;
 import com.urntt.flight.ServerAddresses;
+import com.urntt.flight.SpeedScroll;
 import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.EditableSettings;
@@ -64,6 +65,7 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 		checkExclusiveModules(directory);
 		checkFreeFlightVelocity();
 		checkEntityFlightVelocity();
+		checkScrolling(directory);
 		GameTestSupport.LOGGER.info("Logic checks passed");
 	}
 
@@ -506,6 +508,41 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 				+ ", got " + velocity);
 	}
 
+	/**
+	 * A notch of the scroll wheel changes a module's adjustable speeds by a tenth of their defaults in whole steps, so
+	 * scrolling back returns to the same values, within their ranges, and leaves the descent speed and the other
+	 * modules alone. The controller saves the result, except in disabled mode.
+	 */
+	private static void checkScrolling(final Path directory) {
+		ModuleOptions up = ModuleOptions.DEFAULTS.scrolled(FREE_FLIGHT, 1);
+		check(up.speed(Speed.FREE_FLIGHT_HORIZONTAL) == 12.1 && up.speed(Speed.FREE_FLIGHT_VERTICAL) == 8.3,
+				"a notch up should add 1.1 and 0.8 blocks/s to Free Flight's speeds, got " + up);
+		check(up.scrolled(FREE_FLIGHT, -1).equals(ModuleOptions.DEFAULTS), "a notch back should return to the defaults");
+		check(up.speed(Speed.CREATIVE_FLIGHT) == 1.0 && up.speed(Speed.ENTITY_FLIGHT_HORIZONTAL) == 10.0,
+				"scrolling Free Flight should leave the other modules alone, got " + up);
+		check(ModuleOptions.DEFAULTS.scrolled(CREATIVE_FLIGHT, 3).speed(Speed.CREATIVE_FLIGHT) == 1.3,
+				"three notches up should add 30% to Creative Flight's speed");
+		check(ModuleOptions.DEFAULTS.scrolled(CREATIVE_FLIGHT, -100).speed(Speed.CREATIVE_FLIGHT) == 0.0
+				&& ModuleOptions.DEFAULTS.scrolled(CREATIVE_FLIGHT, 100).speed(Speed.CREATIVE_FLIGHT) == Speed.MAX_MULTIPLE,
+				"scrolling should stop at the ends of the range");
+		ModuleOptions entity = ModuleOptions.DEFAULTS.withSpeed(Speed.ENTITY_FLIGHT_DESCENT, 2.0).scrolled(ENTITY_FLIGHT, 2);
+		check(entity.speed(Speed.ENTITY_FLIGHT_HORIZONTAL) == 12.0 && entity.speed(Speed.ENTITY_FLIGHT_VERTICAL) == 6.0
+				&& entity.speed(Speed.ENTITY_FLIGHT_DESCENT) == 2.0,
+				"two notches up should add 2 and 1 blocks/s to Entity Flight's speeds and keep its descent speed, got "
+						+ entity);
+		String message = SpeedScroll.message(FREE_FLIGHT, up).getString();
+		check(message.equals("Free Flight: 12.1 / 8.3 blocks/s"), "the action bar should show both speeds, got " + message);
+
+		Path path = directory.resolve("scroll.json");
+		FlightConfig config = FlightConfig.load(path);
+		FlightController controller = customController(config);
+		check(controller.scroll(CREATIVE_FLIGHT, 2).map(options -> options.speed(Speed.CREATIVE_FLIGHT)).orElse(0.0) == 1.2
+				&& FlightConfig.load(path).options().speed(Speed.CREATIVE_FLIGHT) == 1.2,
+				"scrolling should save the new speed");
+		FlightController disabled = new FlightController(() -> FlightValues.DISABLED, Optional::empty);
+		check(disabled.scroll(CREATIVE_FLIGHT, 1).isEmpty(), "disabled mode should change nothing");
+	}
+
 	private static Input keys(final boolean forward, final boolean backward, final boolean left, final boolean right,
 			final boolean jump, final boolean shift) {
 		return new Input(forward, backward, left, right, jump, shift, false);
@@ -525,6 +562,7 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 	/** Editable settings without scene rules, standing in for OneConfig's, which only exist while it is installed. */
 	private static final class SettingsWithoutSceneRules implements EditableSettings {
 		private ModuleToggles toggles = FlightValues.ONECONFIG_DEFAULTS.toggles();
+		private ModuleOptions options = FlightValues.ONECONFIG_DEFAULTS.options();
 
 		@Override
 		public ModuleToggles toggles() {
@@ -538,7 +576,12 @@ public final class FlightLogicGameTest implements FabricClientGameTest {
 
 		@Override
 		public ModuleOptions options() {
-			return FlightValues.ONECONFIG_DEFAULTS.options();
+			return this.options;
+		}
+
+		@Override
+		public void setOptions(final ModuleOptions options) {
+			this.options = options;
 		}
 
 		@Override

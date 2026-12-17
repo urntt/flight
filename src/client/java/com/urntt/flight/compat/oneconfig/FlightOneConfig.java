@@ -55,6 +55,11 @@ public final class FlightOneConfig extends Config implements EditableSettings {
 		return FlightValues.ONECONFIG_DEFAULTS.options();
 	}
 
+	/** OneConfig's page has no options besides the toggle yet, so there is nothing to change. */
+	@Override
+	public void setOptions(final ModuleOptions options) {
+	}
+
 	/** OneConfig has no scene rules; its profiles take their place. */
 	@Override
 	public @Nullable SceneRules sceneRules() {

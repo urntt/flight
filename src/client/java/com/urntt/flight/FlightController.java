@@ -160,6 +160,18 @@ public final class FlightController {
 		return enabled ? ToggleResult.ENABLED : ToggleResult.DISABLED;
 	}
 
+	/**
+	 * Adjusts and saves {@code module}'s speeds by {@code notches} notches of the scroll wheel in the settings of the
+	 * configuration mode, and returns the new options; empty in disabled mode, which changes nothing.
+	 */
+	public Optional<ModuleOptions> scroll(final Module module, final int notches) {
+		return this.editable.get().map(settings -> {
+			ModuleOptions adjusted = settings.options().scrolled(module, notches);
+			settings.setOptions(adjusted);
+			return adjusted;
+		});
+	}
+
 	private static boolean isListed(final List<String> servers, final @Nullable String address) {
 		return address != null && servers.stream().anyMatch(entry -> ServerAddresses.matches(entry, address));
 	}

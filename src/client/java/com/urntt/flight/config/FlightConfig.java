@@ -135,6 +135,7 @@ public final class FlightConfig implements EditableSettings {
 		return this.settings.options();
 	}
 
+	@Override
 	public void setOptions(final ModuleOptions options) {
 		this.settings.setOptions(options);
 		this.save();

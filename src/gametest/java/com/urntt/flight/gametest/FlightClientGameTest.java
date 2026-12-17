@@ -26,9 +26,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.urntt.flight.EntityFlight;
 import com.urntt.flight.FlightClient;
+import com.urntt.flight.SpeedScroll;
 import com.urntt.flight.compat.OneConfigBridge;
 import com.urntt.flight.config.ConfigMode;
 import com.urntt.flight.config.FlightConfigScreen;
+import com.urntt.flight.config.Module;
 import com.urntt.flight.config.ModuleOptions;
 import com.urntt.flight.config.Speed;
 import java.awt.image.BufferedImage;
@@ -140,6 +142,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		KeyMapping freeFlightKey = bindKey(context, FREE_FLIGHT.toggleKeyName(), "key.keyboard.u");
 		KeyMapping jetpackKey = bindKey(context, JETPACK.toggleKeyName(), "key.keyboard.y");
 		KeyMapping entityFlightKey = bindKey(context, ENTITY_FLIGHT.toggleKeyName(), "key.keyboard.h");
+		KeyMapping speedKey = bindKey(context, SpeedScroll.KEY_NAME, "key.keyboard.v");
 
 		// Commands are allowed so that the game rules can be edited from the World Options screen, as in the README.
 		try (TestSingleplayerContext singleplayer = context.worldBuilder()
@@ -192,7 +195,8 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 			checkTakeOffOnEnable(context, toggleKey);
 			checkFreeFlight(context, server, freeFlightKey, toggleKey);
 			checkJetpack(context, server, jetpackKey, toggleKey);
-			checkEntityFlight(context, server, entityFlightKey);
+			checkEntityFlight(context, server, entityFlightKey, speedKey);
+			checkSpeedScroll(context, speedKey, freeFlightKey, toggleKey);
 			checkKeysInOtherModes(context, toggleKey);
 			checkSettingsKeyAndGameRules(context, openSettingsKey);
 
@@ -231,6 +235,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		unbindKey(context, freeFlightKey);
 		unbindKey(context, jetpackKey);
 		unbindKey(context, entityFlightKey);
+		unbindKey(context, speedKey);
 	}
 
 	/**
@@ -501,7 +506,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 	 * ground in Survival mode, and leaves them so, with Entity Flight off.
 	 */
 	private static void checkEntityFlight(final ClientGameTestContext context, final TestServerContext server,
-			final KeyMapping entityFlightKey) {
+			final KeyMapping entityFlightKey, final KeyMapping speedKey) {
 		KeyMapping ascendKey = Objects.requireNonNull(KeyMapping.get(EntityFlight.ASCEND_KEY_NAME));
 		KeyMapping descendKey = Objects.requireNonNull(KeyMapping.get(EntityFlight.DESCEND_KEY_NAME));
 		check(context.computeOnClient(client -> ascendKey.getDefaultKey().equals(client.options.keyJump.getDefaultKey())
@@ -517,6 +522,7 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 
 		mount(context, server, "oak_boat", "", AbstractBoat.class);
 		checkVehicleSpeeds(context, ascendKey, descendKey, horizontal, vertical, "a boat");
+		checkScrollAdjustsSpeed(context, speedKey, ENTITY_FLIGHT);
 		// The boat turns to where the player looks, and the sideways keys move it sideways instead of turning both.
 		float yaw = 60.0F;
 		context.runOnClient(client -> client.player.setYRot(yaw));
@@ -579,6 +585,81 @@ public final class FlightClientGameTest implements FabricClientGameTest {
 		context.waitTick();
 		check(!isEnabled(context, ENTITY_FLIGHT) && isEnabled(context, CREATIVE_FLIGHT),
 				"turning Entity Flight off should leave Creative Flight on");
+	}
+
+	/**
+	 * Checks that the scroll wheel adjusts the speeds of the module that moves the player while the speed key is held,
+	 * and otherwise switches the hotbar slot: without the key, and with it while no module moves the player. Entity
+	 * Flight's speeds are checked in {@link #checkEntityFlight}. Expects Creative Flight on and the player on the
+	 * ground in Survival mode, and leaves them so.
+	 */
+	private static void checkSpeedScroll(final ClientGameTestContext context, final KeyMapping speedKey,
+			final KeyMapping freeFlightKey, final KeyMapping creativeFlightKey) {
+		checkScrollSwitchesSlot(context, speedKey, "with the speed key while standing on the ground");
+		checkTakesOff(context, "before scrolling its speed");
+		checkScrollSwitchesSlot(context, null, "without the speed key while flying");
+		checkScrollAdjustsSpeed(context, speedKey, CREATIVE_FLIGHT);
+		descendToGround(context);
+		context.getInput().pressKey(freeFlightKey);
+		context.waitTick();
+		checkScrollAdjustsSpeed(context, speedKey, FREE_FLIGHT);
+		context.getInput().pressKey(creativeFlightKey);
+		context.waitTick();
+		check(isEnabled(context, CREATIVE_FLIGHT), "the toggle key should turn Creative Flight on again");
+		waitForGround(context);
+	}
+
+	/**
+	 * Scrolls a notch up while holding the speed key and checks that {@code module}'s speeds change by a notch and are
+	 * saved, and that the hotbar slot stays; then scrolls back down.
+	 */
+	private static void checkScrollAdjustsSpeed(final ClientGameTestContext context, final KeyMapping speedKey,
+			final Module module) {
+		int slot = context.computeOnClient(client -> client.player.getInventory().getSelectedSlot());
+		ModuleOptions before = context.computeOnClient(client -> FlightClient.controller().options());
+		ModuleOptions expected = before.scrolled(module, 1);
+		context.getInput().holdKey(speedKey);
+		context.getInput().scroll(1.0);
+		context.waitTick();
+		ModuleOptions after = context.computeOnClient(client -> FlightClient.controller().options());
+		ModuleOptions saved = loadSavedConfig().options();
+		int slotAfter = context.computeOnClient(client -> client.player.getInventory().getSelectedSlot());
+		screenshotActionBar(context, "flight-speed-" + module.name().toLowerCase(Locale.ROOT).replace('_', '-'));
+		context.getInput().scroll(-1.0);
+		context.waitTick();
+		context.getInput().releaseKey(speedKey);
+		ModuleOptions restored = context.computeOnClient(client -> FlightClient.controller().options());
+		LOGGER.info("Scrolling with the speed key adjusted {} to {}", module.displayName().getString(),
+				SpeedScroll.message(module, after).getString());
+		check(after.equals(expected) && saved.equals(expected), "a notch up with the speed key should adjust and save "
+				+ module + " as " + expected + ", got " + after + " and saved " + saved);
+		check(restored.equals(before) && loadSavedConfig().options().equals(before),
+				"a notch down should restore and save " + before + ", got " + restored);
+		check(slotAfter == slot, "scrolling with the speed key should keep hotbar slot " + slot + ", got " + slotAfter);
+	}
+
+	/**
+	 * Scrolls a notch up, holding {@code speedKey} unless it is {@code null}, and checks that the hotbar slot changes
+	 * and the speeds do not; then scrolls back down.
+	 */
+	private static void checkScrollSwitchesSlot(final ClientGameTestContext context, final @Nullable KeyMapping speedKey,
+			final String situation) {
+		int slot = context.computeOnClient(client -> client.player.getInventory().getSelectedSlot());
+		ModuleOptions before = context.computeOnClient(client -> FlightClient.controller().options());
+		if (speedKey != null) {
+			context.getInput().holdKey(speedKey);
+		}
+		context.getInput().scroll(1.0);
+		context.waitTick();
+		int slotAfter = context.computeOnClient(client -> client.player.getInventory().getSelectedSlot());
+		ModuleOptions after = context.computeOnClient(client -> FlightClient.controller().options());
+		context.getInput().scroll(-1.0);
+		context.waitTick();
+		if (speedKey != null) {
+			context.getInput().releaseKey(speedKey);
+		}
+		check(slotAfter != slot && after.equals(before), "scrolling " + situation + " should switch the hotbar slot, "
+				+ "not the speeds, but the slot went from " + slot + " to " + slotAfter);
 	}
 
 	/**
