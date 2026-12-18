@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0+26.4] - 2026-12-18
+
 ### Added
 
 - Add **Free Flight**, a module with its own toggle key, **Toggle Free Flight**, unbound by default. The movement keys move you in the direction you look, jump rises, sneak sinks, and you hover in place without input. Gravity, friction, and water have no effect, sneaking does not crouch, and jump does not open the elytra. Sneaking on the ground still stops you at edges, because the server applies that rule. Its horizontal and vertical speeds can be set from 0 to 50 blocks per second; they default to about those of Creative flight, 11 and 7.5. Free Flight, Creative Flight, and the Jetpack exclude each other: turning one on turns the others off.
