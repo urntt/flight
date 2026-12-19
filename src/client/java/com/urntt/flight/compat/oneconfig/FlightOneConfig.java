@@ -24,11 +24,12 @@ import org.polyfrost.oneconfig.api.config.v1.annotations.Switch;
 
 /**
  * The settings OneConfig manages in OneConfig mode. The toggle on the mod's card is the master toggle, off by default:
- * while it is off, every module is off and the mod's page is greyed out. The page holds each module's toggle, with
- * Creative Flight on by default, so that turning the card on works as in 1.x, and the modules' options, with the same
- * defaults as the mod's own. There are no defaults, reset rules, or multiplayer rules; OneConfig's profiles take their
- * place, so once the card is on, the modules apply in singleplayer and on every server. Titles, descriptions, and
- * subcategories are the mod's translation keys, which OneConfig translates.
+ * while it is off, every module is off, and OneConfig greys out the mod's page itself, as it does for every
+ * {@link MasterToggle}. The page holds each module's toggle, with Creative Flight on by default, so that turning the
+ * card on works as in 1.x, and the modules' options, with the same defaults as the mod's own. There are no defaults,
+ * reset rules, or multiplayer rules; OneConfig's profiles take their place, so once the card is on, the modules apply
+ * in singleplayer and on every server. Titles, descriptions, and subcategories are the mod's translation keys, which
+ * OneConfig translates.
  *
  * <p>The fields are named after {@link OneConfigBridge}'s property ids, which OneConfig takes from the field names
  * and uses as keys in its file. Never assign them from outside OneConfig: every setter goes through the property, see
@@ -106,8 +107,6 @@ public final class FlightOneConfig extends Config implements EditableSettings {
 
 	public FlightOneConfig() {
 		super(OneConfigBridge.CONFIG_FILE_NAME, ICON_PATH, FlightClient.MOD_ID, Category.UTILITY);
-		// While the card is off, nothing on the page applies, so OneConfig greys it out.
-		this.disableAllUnless(OneConfigBridge.ENABLED_PROPERTY);
 		// Turning an exclusive module on, here or on the page, turns the other exclusive modules off. OneConfig sets
 		// the new value before it runs the callback; returning false keeps it.
 		for (Module module : Module.values()) {
